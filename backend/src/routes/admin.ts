@@ -9,10 +9,7 @@ const listQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-/**
- * Exists so `requireRole` has a real surface: it is the only Phase 1 endpoint
- * with a 403 path that a normal user can hit.
- */
+/** Phase 1 admin surface: gives `requireRole` a real 403 path. */
 export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authMiddleware);
   app.addHook('preHandler', requireRole('admin'));

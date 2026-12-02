@@ -30,10 +30,7 @@ export function signAccessToken(payload: AccessTokenPayload): Promise<string> {
     .sign(secret);
 }
 
-/**
- * Verifies signature, issuer, audience and expiry.
- * Throws whatever jose throws; the auth middleware maps it to 401.
- */
+/** Checks signature, issuer, audience and expiry; the auth middleware turns failures into 401. */
 export async function verifyAccessToken(token: string): Promise<AccessTokenPayload> {
   const { payload } = await jwtVerify(token, secret, {
     issuer: config.jwt.issuer,
@@ -67,7 +64,7 @@ export function hashEquals(a: string, b: string): boolean {
   return timingSafeEqual(bufferA, bufferB);
 }
 
-/** Opaque refresh token: only its SHA-256 hash is persisted. */
+/** Opaque token: only its SHA-256 hash is stored. */
 export function createRefreshToken(): { token: string; hash: string } {
   const token = randomBytes(32).toString('base64url');
   return { token, hash: sha256(token) };

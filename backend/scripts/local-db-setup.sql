@@ -1,9 +1,7 @@
--- Dev only. Run once as a superuser against the lynk database:
+-- Dev only: creates the two roles the API expects.
 --   createdb lynk
 --   psql postgres://<superuser>@localhost/lynk -f scripts/local-db-setup.sql
---
--- Creates the two roles the API expects. Never use these passwords anywhere
--- other than a local machine.
+-- These passwords are for local machines only.
 
 DO $$
 BEGIN

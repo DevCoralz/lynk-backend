@@ -1,0 +1,138 @@
+import { z } from 'zod';
+import { withUser } from '../db/pool.js';
+import { badRequest, forbidden } from '../lib/errors.js';
+import { emitToConversation } from '../realtime/hub.js';
+
+export const messageTextSchema = z
+  .string({ required_error: 'text is required' })
+  .max(5000, 'Messages are limited to 5,000 characters');
+
+/** Messages are plain text: drop tags and control characters before storing. */
+export function sanitizeText(input: string): string {
+  return input
+    .replace(/<[^>]*>/g, '')
+    // Keep newlines and tabs, drop the rest of the control range.
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .trim();
+}
+
+export type ChatMessage = {
+  id: string;
+  conversation_id: string;
+  sender_id: string;
+  text: string;
+  created_at: Date;
+  deleted: boolean;
+};
+
+type MessageRow = {
+  id: string;
+  conversation_id: string;
+  sender_id: string;
+  text: string;
+  created_at: Date;
+  deleted_at: Date | null;
+};
+
+export function serializeMessage(row: MessageRow) {
+  return {
+    message_id: row.id,
+    conversation_id: row.conversation_id,
+    sender_id: row.sender_id,
+    text: row.text,
+    created_at: row.created_at,
+    deleted: Boolean(row.deleted_at),
+  };
+}
+
+const MESSAGE_COLUMNS = 'id, conversation_id, sender_id, text, created_at, deleted_at';
+
+/** 403 unless the user has a live (not hidden) participant row. */
+export async function assertParticipant(userId: string, conversationId: string) {
+  const row = await withUser(userId, async (client) => {
+    const { rows } = await client.query(
+      `SELECT id, last_read_at, deleted_at FROM conversation_participants
+       WHERE conversation_id = $1 AND user_id = $2`,
+      [conversationId, userId],
+    );
+    return rows[0] ?? null;
+  });
+
+  if (!row) {
+    // Same answer for "does not exist" and "not yours", so ids cannot be probed.
+    throw forbidden('You are not a participant in this conversation');
+  }
+
+  return row as { id: string; last_read_at: Date | null; deleted_at: Date | null };
+}
+
+/** Validates, stores and broadcasts one message. Shared by REST and sockets. */
+export async function sendMessage(userId: string, conversationId: string, rawText: string) {
+  const text = sanitizeText(rawText);
+  if (!text) {
+    throw badRequest('Message text cannot be empty');
+  }
+
+  await assertParticipant(userId, conversationId);
+
+  const row = await withUser(userId, async (client) => {
+    const { rows } = await client.query(
+      `INSERT INTO messages (conversation_id, sender_id, text)
+       VALUES ($1, $2, $3)
+       RETURNING ${MESSAGE_COLUMNS}`,
+      [conversationId, userId, text],
+    );
+    const message = rows[0];
+    // The conversation list sorts on this, so keep it in the same transaction.
+    await client.query('UPDATE conversations SET last_message_at = $2 WHERE id = $1', [
+      conversationId,
+      message.created_at,
+    ]);
+    return message;
+  });
+
+  const message = serializeMessage(row as MessageRow);
+  emitToConversation(conversationId, 'message:new', message);
+  return message;
+}
+
+/** Sets last_read_at and flips the other side's messages to `read`. */
+export async function markConversationRead(userId: string, conversationId: string) {
+  await assertParticipant(userId, conversationId);
+
+  const readAt = await withUser(userId, async (client) => {
+    const { rows } = await client.query(
+      `UPDATE conversation_participants SET last_read_at = now()
+       WHERE conversation_id = $1 AND user_id = $2
+       RETURNING last_read_at`,
+      [conversationId, userId],
+    );
+    await client.query(
+      `UPDATE messages SET status = 'read'
+       WHERE conversation_id = $1 AND sender_id <> $2 AND status <> 'read'`,
+      [conversationId, userId],
+    );
+    return rows[0]?.last_read_at as Date;
+  });
+
+  emitToConversation(conversationId, 'message:read', {
+    conversation_id: conversationId,
+    reader_id: userId,
+    read_at: readAt,
+  });
+
+  return readAt;
+}
+
+/** Conversation rooms a socket should join when it connects. */
+export async function conversationIdsForUser(userId: string): Promise<string[]> {
+  return withUser(userId, async (client) => {
+    const { rows } = await client.query(
+      `SELECT conversation_id FROM conversation_participants
+       WHERE user_id = $1 AND deleted_at IS NULL`,
+      [userId],
+    );
+    return rows.map((row) => row.conversation_id as string);
+  });
+}

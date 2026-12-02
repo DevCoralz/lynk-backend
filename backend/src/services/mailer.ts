@@ -15,8 +15,7 @@ const transport: Transporter | null = config.mail.host
 
 async function deliver(to: string, subject: string, text: string): Promise<void> {
   if (!transport) {
-    // No SMTP configured (local dev / CI): the message is printed instead of
-    // sent. Never logged in production, so codes stay out of prod logs.
+    // No SMTP in dev or CI: log instead of sending. Production must configure SMTP.
     if (config.isProduction) {
       throw new Error('SMTP is not configured; cannot deliver email');
     }

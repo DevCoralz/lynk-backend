@@ -1,0 +1,20 @@
+import { HttpError } from '../lib/errors.js';
+import { createLimiter } from '../lib/limiter.js';
+
+/** Message sending: 30 per minute with a 1 per second burst guard. */
+export const messageLimiter = createLimiter({ limit: 30, windowMs: 60_000, minIntervalMs: 1000 });
+
+/** Discovery queries: 30 per minute per user. */
+export const searchLimiter = createLimiter({ limit: 30, windowMs: 60_000 });
+
+/** Opening a conversation: 10 per minute per user. */
+export const conversationLimiter = createLimiter({ limit: 10, windowMs: 60_000 });
+
+/** Live username checks while typing. */
+export const usernameCheckLimiter = createLimiter({ limit: 30, windowMs: 60_000 });
+
+export function enforceLimit(check: (key: string) => boolean, key: string, message: string): void {
+  if (!check(key)) {
+    throw new HttpError(429, 'TOO_MANY_REQUESTS', message);
+  }
+}

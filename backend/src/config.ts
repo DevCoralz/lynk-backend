@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// Load .env when present (Node 20.12+ built-in; no dotenv dependency).
+// Load .env if present (Node built-in, no dotenv dependency).
 try {
   process.loadEnvFile();
 } catch {
@@ -45,7 +45,7 @@ if (!parsed.success) {
   const issues = parsed.error.issues
     .map((issue) => `  - ${issue.path.join('.') || 'env'}: ${issue.message}`)
     .join('\n');
-  // Fail fast: a misconfigured auth server must never start.
+  // Fail fast: never start an auth server with a broken config.
   console.error(`Invalid environment configuration:\n${issues}`);
   process.exit(1);
 }

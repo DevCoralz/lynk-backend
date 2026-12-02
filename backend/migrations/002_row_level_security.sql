@@ -1,9 +1,5 @@
--- Row Level Security: second layer of protection behind the JWT middleware.
---
--- The API never touches these tables as their owner for user-scoped work; it
--- connects as `lynk_app`, which is NOT the owner and is therefore subject to
--- these policies. The owner connection is reserved for pre-authentication
--- lookups (login, refresh, reset) where no user id exists yet.
+-- Row Level Security: second layer behind the JWT middleware. User-scoped work
+-- runs as `lynk_app` (not the owner), so these policies always apply.
 
 DO $$
 BEGIN
@@ -46,8 +42,7 @@ CREATE POLICY users_delete_own ON users
   FOR DELETE
   USING (id = nullif(current_setting('app.user_id', true), '')::uuid);
 
--- --------------------------------------------------------- child tables
--- One policy block per table: a user only ever sees their own rows.
+-- Child tables: a user only ever sees their own rows.
 
 DROP POLICY IF EXISTS refresh_tokens_own ON refresh_tokens;
 CREATE POLICY refresh_tokens_own ON refresh_tokens

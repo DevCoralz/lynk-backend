@@ -150,8 +150,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       const userId = crypto.randomUUID();
       const passwordHash = await hashPassword(body.password);
 
-      // The app connection may only insert the row whose id matches the RLS
-      // context, so registration sets that context to the new user id.
+      // Registration inserts its own row, so the RLS context is the new user id.
       await withUser(userId, async (client) => {
         await client.query(
           `INSERT INTO users (id, name, email, password_hash) VALUES ($1, $2, $3, $4)`,
@@ -175,7 +174,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
           bio: null,
         },
         tokens,
-        // Clients show the verification screen; full access waits on a verified email.
+        // Clients show the verification screen next.
         requiresEmailVerification: true,
       });
     },
@@ -196,8 +195,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       );
       const row = rows[0];
 
-      // Same message and roughly the same work for unknown email and wrong
-      // password, so the response cannot be used to enumerate accounts.
+      // Same response for unknown email and wrong password, so accounts can't be enumerated.
       if (!row || !(await verifyPassword(body.password, row.password_hash))) {
         throw unauthorized('Invalid email or password');
       }
@@ -415,7 +413,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
-  // ------------------------------------------------------ resent code opt
+  // ------------------------------------------------- send a new code
   app.post(
     '/auth/resend-verification',
     { config: { rateLimit: { max: 3, timeWindow: '5 minutes' } } },

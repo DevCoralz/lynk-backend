@@ -7,6 +7,7 @@ import { config } from './config.js';
 import { HttpError } from './lib/errors.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
+import { conversationRoutes } from './routes/conversations.js';
 import { userRoutes } from './routes/users.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
@@ -20,9 +21,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     bodyLimit: 1_048_576,
   });
 
-  // Clients (web fetch, axios, some mobile HTTP stacks) sometimes send
-  // `Content-Type: application/json` on a bodyless request, e.g. DELETE
-  // /users/me. Treat an empty body as "no body" instead of a 400.
+  // Some clients send JSON content-type with an empty body (e.g. DELETE /users/me); treat that as no body.
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
     if (typeof body === 'string' && body.trim() === '') {
       done(null, undefined);
@@ -44,8 +43,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     maxAge: 86_400,
   });
 
-  // Baseline throttle for every route; auth routes declare their own, tighter
-  // limits inside the handler definitions.
+  // Loose global throttle; auth routes set tighter per-endpoint limits.
   await app.register(rateLimit, {
     max: 300,
     timeWindow: '1 minute',
@@ -110,6 +108,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     async (api) => {
       await api.register(authRoutes);
       await api.register(userRoutes);
+      await api.register(conversationRoutes);
       await api.register(adminRoutes);
     },
     { prefix: '/api/v1' },

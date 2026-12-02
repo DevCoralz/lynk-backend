@@ -11,7 +11,8 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "db:migrate": "node dist/db/migrate.js"
+    "db:migrate": "node dist/db/migrate.js",
+    "test": "npm run build && node test/phase1.test.mjs && node test/phase2.test.mjs"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",
@@ -22,10 +23,13 @@
     "jose": "^6.2.19",
     "nodemailer": "^10.6.3",
     "pg": "^8.23.1",
+    "socket.io": "^4.8.1",
     "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/node": "^22.10.5",
+    "embedded-postgres": "19.0.0-beta.20",
+    "socket.io-client": "^4.8.1",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "tsx": "^4.19.2",

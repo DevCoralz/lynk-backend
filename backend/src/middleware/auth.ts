@@ -8,10 +8,7 @@ declare module 'fastify' {
   }
 }
 
-/**
- * Verifies `Authorization: Bearer <access_token>`.
- * Missing / malformed / expired / badly signed tokens all end in 401.
- */
+/** Requires `Authorization: Bearer <access_token>`; anything missing or invalid is a 401. */
 export async function authMiddleware(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
   const header = request.headers.authorization;
   if (!header) {
