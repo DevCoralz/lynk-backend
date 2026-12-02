@@ -1,0 +1,119 @@
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { ZodError } from 'zod';
+import { config } from './config.js';
+import { HttpError } from './lib/errors.js';
+import { adminRoutes } from './routes/admin.js';
+import { authRoutes } from './routes/auth.js';
+import { userRoutes } from './routes/users.js';
+
+export async function buildApp(): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: {
+      level: config.isProduction ? 'info' : 'debug',
+      // Never let an Authorization header reach the logs.
+      redact: ['req.headers.authorization', 'req.headers.cookie'],
+    },
+    trustProxy: true,
+    bodyLimit: 1_048_576,
+  });
+
+  // Clients (web fetch, axios, some mobile HTTP stacks) sometimes send
+  // `Content-Type: application/json` on a bodyless request, e.g. DELETE
+  // /users/me. Treat an empty body as "no body" instead of a 400.
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
+    if (typeof body === 'string' && body.trim() === '') {
+      done(null, undefined);
+      return;
+    }
+    try {
+      done(null, JSON.parse(body as string));
+    } catch (error) {
+      done(error as Error, undefined);
+    }
+  });
+
+  await app.register(helmet, { contentSecurityPolicy: false });
+
+  await app.register(cors, {
+    origin: config.corsOrigins,
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    maxAge: 86_400,
+  });
+
+  // Baseline throttle for every route; auth routes declare their own, tighter
+  // limits inside the handler definitions.
+  await app.register(rateLimit, {
+    max: 300,
+    timeWindow: '1 minute',
+    errorResponseBuilder: () => ({
+      error: {
+        code: 'TOO_MANY_REQUESTS',
+        message: 'Too many requests. Please try again shortly.',
+      },
+    }),
+  });
+
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof HttpError) {
+      return reply.status(error.statusCode).send({
+        error: { code: error.code, message: error.message, details: error.details },
+      });
+    }
+
+    if (error instanceof ZodError) {
+      return reply.status(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid request body or parameters',
+          details: error.issues.map((issue) => ({
+            path: issue.path.join('.') || null,
+            message: issue.message,
+          })),
+        },
+      });
+    }
+
+    const httpish = error as { statusCode?: number; code?: string; message?: string };
+    if (httpish.statusCode && httpish.statusCode < 500) {
+      return reply.status(httpish.statusCode).send({
+        error: {
+          code: httpish.code ?? 'ERROR',
+          message: httpish.message ?? 'Request failed',
+        },
+      });
+    }
+
+    request.log.error(error);
+    return reply.status(500).send({
+      error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. Please try again.' },
+    });
+  });
+
+  app.setNotFoundHandler((request, reply) =>
+    reply.status(404).send({
+      error: { code: 'NOT_FOUND', message: `Route ${request.method} ${request.url} not found` },
+    }),
+  );
+
+  app.get('/health', async () => ({
+    status: 'ok',
+    service: 'lynk-backend',
+    version: '0.1.0',
+    uptime: Math.round(process.uptime()),
+  }));
+
+  await app.register(
+    async (api) => {
+      await api.register(authRoutes);
+      await api.register(userRoutes);
+      await api.register(adminRoutes);
+    },
+    { prefix: '/api/v1' },
+  );
+
+  return app;
+}
