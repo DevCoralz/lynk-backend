@@ -298,6 +298,14 @@ export async function completeAuth(
   return result.user;
 }
 
+export async function forgotPassword(email: string): Promise<void> {
+  await request('/api/v1/auth/forgot-password', {
+    method: 'POST',
+    body: { email },
+    auth: false,
+  });
+}
+
 export async function verifyEmail(email: string, code: string): Promise<Self> {
   const result = await request<{ user: Self }>('/api/v1/auth/verify-email', {
     method: 'POST',

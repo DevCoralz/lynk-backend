@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { startAuth, verifyAuth, completeAuth, type Self } from '../api';
+import { startAuth, verifyAuth, completeAuth, forgotPassword, type Self } from '../api';
 import { LogoPlane } from '../icons';
 import { errorMessage } from '../utils';
 
@@ -20,6 +20,7 @@ export function AuthScreen({ onUser }: Props) {
   const [step, setStep] = useState<Step>('identifier');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [forgotSent, setForgotSent] = useState(false);
 
   async function submitIdentifier(event: FormEvent) {
     event.preventDefault();
@@ -213,6 +214,29 @@ export function AuthScreen({ onUser }: Props) {
                 )}
               </button>
             </form>
+            {mode === 'login' && !phoneMode && identifier.includes('@') ? (
+              <p className="auth-foot">
+                <button
+                  type="button"
+                  className="link"
+                  disabled={busy || forgotSent}
+                  onClick={async () => {
+                    setBusy(true);
+                    setError(null);
+                    try {
+                      await forgotPassword(identifier.trim());
+                      setForgotSent(true);
+                    } catch (failure) {
+                      setError(errorMessage(failure));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  {forgotSent ? 'Reset link sent' : 'Forgot password?'}
+                </button>
+              </p>
+            ) : null}
             <p className="auth-foot">
               <button type="button" className="link" onClick={reset}>
                 Back
