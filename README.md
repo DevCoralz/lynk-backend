@@ -176,3 +176,21 @@ answer through `answerCallbackQuery` (`show_alert: true` makes it an alert).
 Webhooks are retried three times and carry
 `X-Lynk-Bot-Api-Secret-Token` when a secret is set. `chat_id` accepts a
 conversation id, a user id or `@username`.
+
+## Phase 4 - status, channels, groups and settings
+
+New endpoints under `/api/v1` (all require auth + completed profile setup):
+
+- Status: `POST /status`, `GET /status`, `GET /status/me`, `GET /status/:id`,
+  `POST /status/:id/view`, `POST /status/:id/react`, `DELETE /status/:id`
+- Channels: `POST /channels`, `GET /channels`, `GET /channels/:id`,
+  `PATCH /channels/:id`, `DELETE /channels/:id`, `POST/DELETE /channels/:id/follow`,
+  `GET /channels/:id/posts`, `POST /channels/:id/posts`,
+  `POST /channels/posts/:id/react`
+- Groups: `POST /groups`, `GET/PATCH /groups/:conversation_id`,
+  `POST/DELETE/PATCH /groups/:conversation_id/members[/:user_id]`,
+  `GET/PATCH /groups/:conversation_id/settings`
+- Settings: `GET/PATCH /settings`, `GET/PATCH /chats/:conversation_id/settings`,
+  `GET/PATCH /channels/:id/settings`
+
+Migrations 007-010 add the supporting tables with row-level security.
