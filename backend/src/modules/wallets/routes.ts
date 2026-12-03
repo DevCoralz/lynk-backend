@@ -14,6 +14,8 @@ import {
 } from './schemas.js';
 import { badRequest, forbidden, unauthorized } from '../../shared/lib/errors.js';
 import { authMiddleware, currentUser, requireRole } from '../../shared/middleware/auth.js';
+import { systemPool } from '../../shared/db/pool.js';
+import { assertParticipant, sendMessage } from '../conversations/service.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
 import {
   createWallet, listWallets, getWallet, listTransactions, setPin,
@@ -90,15 +92,15 @@ export async function walletRoutes(app: FastifyInstance): Promise<void> {
     const { user_id } = currentUser(request);
     const body = attachPaymentBodySchema.parse(request.body);
     // verify tx ownership
-    const { rows: txRows } = await (await import('../../shared/db/pool.js')).systemPool.query(
+    const { rows: txRows } = await systemPool.query(
       `SELECT t.id, w.user_id FROM wallet_transactions t JOIN wallets w ON w.id = t.wallet_id WHERE t.id = $1`,
       [body.wallet_transaction_id],
     );
     if (!txRows[0] || txRows[0].user_id !== user_id) throw forbidden('Transaction not found');
-    await (await import('../conversations/service.js')).assertParticipant(user_id, body.conversation_id);
+    await assertParticipant(user_id, body.conversation_id);
     // create a message bubble
-    const msg = await (await import('../conversations/service.js')).sendMessage(user_id, body.conversation_id, '', null);
-    await (await import('../../shared/db/pool.js')).systemPool.query(
+    const msg = await sendMessage(user_id, body.conversation_id, '', null);
+    await systemPool.query(
       `INSERT INTO payment_messages (message_id, wallet_transaction_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
       [msg.message_id, body.wallet_transaction_id],
     );

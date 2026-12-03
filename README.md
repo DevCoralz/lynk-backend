@@ -294,7 +294,20 @@ New endpoints under `/api/v1` (auth + completed profile setup unless noted):
 
 - Wallets: `POST /wallets`, `GET /wallets`, `GET /wallets/:id`, `GET /wallets/:id/transactions`, `POST /wallets/:id/deposit-address`, `POST /wallets/:id/send`, `POST /wallets/:id/estimate-fee`, `GET /wallets/:id/rate`, `POST /wallets/pin`, `POST /payments/attach`
 - Admin: `GET /admin/wallets/:user_id`, `POST /admin/wallets/:id/freeze` (admin role)
-- Internal: `POST /webhooks/chain/:chain`
+- Internal: `POST /webhooks/chain/:chain` (HMAC-verified; requires `CHAIN_WEBHOOK_SECRET`, default-deny when unset)
+
+> Note: the wallet module is currently a **simulated ledger**, not a real chain
+> integration. `genPrivateKey`/`genAddress` produce random hex (not valid chain
+> key material), `send()` never broadcasts to a blockchain (it fabricates a
+> `chain_tx_hash` and marks the transaction confirmed immediately), and
+> `getRate()`/`estimateFee()` are stubs. Treat external (non-`@username`)
+> sends as internal ledger entries only until a real chain client is wired in.
+
+> Note: bot automation currently implements only the `send_message`,
+> `set_variable`, `delay`, and `call_webhook` action types; `send_media`,
+> `send_payment`, and `branch` are rejected at create/update time until
+> implemented. Only `command` and `keyword` triggers fire on incoming messages;
+> other trigger types (`schedule`, `new_member`, etc.) do not fire yet.
 - Bot automation: `GET/POST /bots/:id/flows`, `PATCH/DELETE /bots/:id/flows/:flow_id`, `POST /bots/:id/flows/:flow_id/test`, `GET /bots/:id/flows/:flow_id/runs`, `GET/PATCH/DELETE /bots/:id/variables[/:key]`, `POST /bots/discover`, `POST /bots/:id/publish`
 - View-once: `GET /messages/:id/view-once`, `POST /messages/:id/forward` (rejects view-once), extended `POST /conversations/:id/messages` with `view_once`
 

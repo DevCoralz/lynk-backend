@@ -1,6 +1,6 @@
 import { systemPool } from '../../shared/db/pool.js';
 import { badRequest, forbidden, notFound } from '../../shared/lib/errors.js';
-import { getOwnedBot } from '../../modules/bots/service.js';
+import { getOwnedBot, isValidWebhookUrl } from '../../modules/bots/service.js';
 
 export type FlowStep = { id?: string; position: number; action_type: string; action_config: unknown };
 export type Flow = {
@@ -17,9 +17,13 @@ export type Flow = {
 
 const TRIGGER_TYPES = ['keyword', 'command', 'schedule', 'new_member', 'status_posted', 'payment_received', 'webhook_in'];
 const ACTION_TYPES = ['send_message', 'send_media', 'send_payment', 'call_webhook', 'set_variable', 'delay', 'branch'];
+// Only these action types have a working executor in runFlowsForMessage.
+// The others are accepted by the DB schema but rejected at create/update time
+// until implemented (see §5.3).
+const IMPLEMENTED_ACTIONS = new Set(['send_message', 'set_variable', 'delay', 'call_webhook']);
 
 function validTrigger(t: string) { return TRIGGER_TYPES.includes(t); }
-function validAction(a: string) { return ACTION_TYPES.includes(a); }
+function validAction(a: string) { return ACTION_TYPES.includes(a) && IMPLEMENTED_ACTIONS.has(a); }
 
 async function assertBotOwner(ownerId: string, botId: string) {
   await getOwnedBot(ownerId, botId);
@@ -237,7 +241,12 @@ export function evaluateTrigger(flow: { is_enabled: boolean; trigger_type: strin
       return list.some((k) => lower.includes(String(k).toLowerCase().trim()));
     }
     default:
-      return true;
+      // Only 'command' and 'keyword' are actually wired up (runFlowsForMessage is
+      // invoked per incoming message). Unknown trigger types must NOT fire on
+      // every message; report them as non-matching until dedicated invocation
+      // paths exist (schedule, new_member, status_posted, payment_received,
+      // webhook_in).
+      return false;
   }
 }
 
@@ -304,20 +313,28 @@ export async function runFlowsForMessage(
           }
           case 'call_webhook': {
             if (cfg.url) {
+              const url = String(cfg.url);
+              // Reuse the same SSRF-safe validation as bot webhooks.
+              if (!(await isValidWebhookUrl(url))) {
+                throw new Error('Unsafe or invalid webhook URL');
+              }
+              const controller = new AbortController();
+              const timer = setTimeout(() => controller.abort(), 10_000);
               try {
-                await fetch(String(cfg.url), {
+                await fetch(url, {
                   method: cfg.method ?? 'POST',
                   headers: { 'content-type': 'application/json' },
                   body: JSON.stringify(cfg.body ?? {}),
+                  signal: controller.signal,
                 });
-              } catch {
-                // ignore
+              } finally {
+                clearTimeout(timer);
               }
             }
             break;
           }
           default:
-            break;
+            throw new Error(`Unsupported action_type: ${step.action_type}`);
         }
       }
     } catch (e) {
