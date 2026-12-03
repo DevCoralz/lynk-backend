@@ -9,12 +9,17 @@ import {
 import { AuthScreen } from './auth/AuthScreen';
 import { VerifyScreen } from './auth/VerifyScreen';
 import { SetupScreen } from './auth/SetupScreen';
-import { ChatApp } from './chat/ChatApp';
+import { MainApp } from './MainApp';
 import { LogoPlane } from './icons';
+import { applyTheme, readTheme } from './theme';
 
 export default function App() {
   const [user, setUser] = useState<Self | null>(null);
   const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    applyTheme(readTheme());
+  }, []);
 
   // Restore the session from the stored refresh token, once per page load.
   useEffect(() => {
@@ -60,5 +65,5 @@ export default function App() {
     return <SetupScreen user={user} onDone={setUser} onSignOut={signOut} />;
   }
 
-  return <ChatApp user={user} onSignOut={signOut} />;
+  return <MainApp user={user} onSignOut={signOut} />;
 }

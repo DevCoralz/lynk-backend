@@ -54,7 +54,7 @@ export function AuthScreen({ onUser }: Props) {
         <span className="logo">
           <LogoPlane />
         </span>
-        <h1 className="auth-title">Lynk</h1>
+        <h1 className="auth-title">LynkChat</h1>
         <p className="auth-subtitle">
           {mode === 'login'
             ? 'Sign in with your email to keep chatting.'

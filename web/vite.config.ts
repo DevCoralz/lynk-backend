@@ -12,6 +12,7 @@ export default defineConfig({
     host: '0.0.0.0',
     port,
     strictPort: true,
+    allowedHosts: [],
     proxy: {
       '/api': { target: api, changeOrigin: false },
       '/socket.io': { target: api, ws: true, changeOrigin: false },

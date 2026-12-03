@@ -53,7 +53,7 @@ export function Sidebar(props: Props) {
         >
           <MenuIcon />
         </button>
-        <span className="sidebar-title">Lynk</span>
+        <span className="sidebar-title">LynkChat</span>
         <div className="search">
           <SearchIcon size={18} />
           <input

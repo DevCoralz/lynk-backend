@@ -18,13 +18,13 @@ import {
   type Self,
 } from '../api';
 import { errorMessage } from '../utils';
-import { BotStudio } from './BotStudio';
 import { ChatView } from './ChatView';
 import { Sidebar } from './Sidebar';
 
 type Props = {
   user: Self;
   onSignOut(): void;
+  onOpenBotStudio(): void;
 };
 
 function sortConversations(a: Conversation, b: Conversation): number {
@@ -38,7 +38,7 @@ function appendUnique(list: Message[], message: Message): Message[] {
   return [...list, message];
 }
 
-export function ChatApp({ user, onSignOut }: Props) {
+export function ChatApp({ user, onSignOut, onOpenBotStudio }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loadingChats, setLoadingChats] = useState(true);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -53,7 +53,6 @@ export function ChatApp({ user, onSignOut }: Props) {
   const [results, setResults] = useState<PublicUser[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [mobileChat, setMobileChat] = useState(false);
-  const [botStudio, setBotStudio] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const socketRef = useRef<Socket | null>(null);
@@ -469,7 +468,7 @@ export function ChatApp({ user, onSignOut }: Props) {
         onOpen={(conversation) => void openConversation(conversation)}
         onStartWith={(person) => void startWith(person)}
         onSignOut={onSignOut}
-        onOpenBotStudio={() => setBotStudio(true)}
+        onOpenBotStudio={onOpenBotStudio}
       />
 
       <ChatView
@@ -489,13 +488,6 @@ export function ChatApp({ user, onSignOut }: Props) {
         onCallback={(message, data) => void tapCallback(message, data)}
         onError={showToast}
       />
-
-      {botStudio ? (
-        <BotStudio
-          onClose={() => setBotStudio(false)}
-          onCreated={() => void refreshConversations()}
-        />
-      ) : null}
 
       {toast ? <div className="toast">{toast}</div> : null}
     </div>
