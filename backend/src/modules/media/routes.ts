@@ -5,8 +5,8 @@ import { HttpError, badRequest } from '../../shared/lib/errors.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
 import { downloadMedia, uploadMedia, deleteMedia, isAllowedMime, sanitizeFileName, normalizeMime } from './service.js';
-import { enforceLimit, uploadLimiter } from '../../services/rate-limit.js';
-import { isTelegramConfigured } from '../../services/telegram.js';
+import { enforceLimit, uploadLimiter } from '../../shared/rate-limit.js';
+import { isTelegramConfigured } from '../../shared/telegram.js';
 
 function requireStorage(): void {
   if (!isTelegramConfigured()) {

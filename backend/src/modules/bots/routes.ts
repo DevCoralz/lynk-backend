@@ -20,7 +20,7 @@ import {
   updateBot,
 } from './service.js';
 import { dropPendingUpdates, pendingUpdateCount } from './updates.js';
-import { enforceLimit, botCreateLimiter } from '../../services/rate-limit.js';
+import { enforceLimit, botCreateLimiter } from '../../shared/rate-limit.js';
 
 export async function botRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authMiddleware);

@@ -20,7 +20,7 @@ import {
   send, estimateFee, getRate, depositAddress, freezeWallet, adminWalletView,
   handleChainWebhook,
 } from './service.js';
-import { enforceLimit, walletSendLimiter } from '../../services/rate-limit.js';
+import { enforceLimit, walletSendLimiter } from '../../shared/rate-limit.js';
 
 export async function walletRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authMiddleware);

@@ -9,6 +9,7 @@ import {
   messageIdParamSchema,
   messageIdSchema,
   messageSchema,
+  messageTextSchema,
 } from './schemas.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { HttpError, badRequest, forbidden, notFound } from '../../shared/lib/errors.js';
@@ -19,20 +20,19 @@ import { isOnline } from '../../shared/realtime/presence.js';
 import {
   assertParticipant,
   markConversationRead,
-  messageTextSchema,
   sanitizeText,
   sendMessage,
   serializeMessage,
 } from './service.js';
 import { downloadMedia, sanitizeFileName } from '../media/service.js';
-import { deleteFromChannel } from '../../services/telegram.js';
+import { deleteFromChannel } from '../../shared/telegram.js';
 import { emitToUser } from '../../shared/realtime/hub.js';
 import { enqueueCallbackQuery } from '../../modules/bots/updates.js';
 import {
   conversationLimiter,
   enforceLimit,
   messageLimiter,
-} from '../../services/rate-limit.js';
+} from '../../shared/rate-limit.js';
 
 const MESSAGE_COLUMNS =
   'id, conversation_id, sender_id, text, media_id, view_once, opened_at, created_at, deleted_at, reply_markup';

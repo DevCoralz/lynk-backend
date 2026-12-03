@@ -14,7 +14,7 @@ process.env.APP_DATABASE_URL ??= 'postgres://x:x@127.0.0.1:1/x';
 process.env.JWT_SECRET ??= 'smoke_only_secret_0123456789_01234567';
 
 const { isTelegramConfigured, uploadToChannel, downloadFromChannel, deleteFromChannel } =
-  await import('../dist/services/telegram.js');
+  await import('../dist/shared/telegram.js');
 
 assert.ok(isTelegramConfigured(), 'Telegram storage is not configured');
 

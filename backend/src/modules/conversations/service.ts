@@ -1,12 +1,7 @@
-import { z } from 'zod';
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { badRequest, forbidden } from '../../shared/lib/errors.js';
 import { emitToConversation } from '../../shared/realtime/hub.js';
 import { enqueueMessageUpdate } from '../../modules/bots/updates.js';
-
-export const messageTextSchema = z
-  .string({ required_error: 'text is required' })
-  .max(5000, 'Messages are limited to 5,000 characters');
 
 /** Messages are plain text: drop tags and control characters before storing. */
 export function sanitizeText(input: string): string {

@@ -11,7 +11,7 @@ import {
   sanitizeText,
   sendMessage,
 } from '../../modules/conversations/service.js';
-import { enforceLimit, messageLimiter } from '../../services/rate-limit.js';
+import { enforceLimit, messageLimiter } from '../rate-limit.js';
 import { conversationRoom, setRealtime, userRoom } from './hub.js';
 import { isOnline, markOffline, markOnline, touchLastSeen } from './presence.js';
 

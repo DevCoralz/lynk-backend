@@ -36,8 +36,8 @@ import {
 } from './updates.js';
 import { serializeMessage, sendMessage, type MessageRow } from '../../modules/conversations/service.js';
 import { downloadMedia, uploadMedia, isAllowedMime, sanitizeFileName } from '../../modules/media/service.js';
-import { isTelegramConfigured } from '../../services/telegram.js';
-import { botApiLimiter, enforceLimit, uploadLimiter } from '../../services/rate-limit.js';
+import { isTelegramConfigured } from '../../shared/telegram.js';
+import { botApiLimiter, enforceLimit, uploadLimiter } from '../../shared/rate-limit.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

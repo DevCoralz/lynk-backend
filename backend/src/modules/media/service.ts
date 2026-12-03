@@ -1,7 +1,7 @@
 import { config } from '../../shared/config.js';
 import { withUser, systemPool } from '../../shared/db/pool.js';
 import { badRequest, forbidden, notFound } from '../../shared/lib/errors.js';
-import { uploadToChannel, downloadFromChannel, deleteFromChannel } from '../../services/telegram.js';
+import { uploadToChannel, downloadFromChannel, deleteFromChannel } from '../../shared/telegram.js';
 
 export type MediaRow = {
   id: string;

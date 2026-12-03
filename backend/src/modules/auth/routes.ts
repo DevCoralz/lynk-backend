@@ -25,7 +25,7 @@ import {
 } from '../../shared/lib/tokens.js';
 import { SELF_COLUMNS, serializeSelf } from '../../shared/lib/user.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
-import { sendPasswordReset, sendVerificationCode } from '../../services/mailer.js';
+import { sendPasswordReset, sendVerificationCode } from '../../shared/mailer.js';
 
 function readCookie(request: { headers: { cookie?: string } }, name: string): string | null {
   const header = request.headers.cookie;

@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { messageTextSchema } from './service.js';
+
+export const messageTextSchema = z
+  .string({ required_error: 'text is required' })
+  .max(5000, 'Messages are limited to 5,000 characters');
 
 export const conversationIdSchema = z.string().uuid('Not a valid conversation id');
 export const messageIdSchema = z.string().uuid('Not a valid message id');

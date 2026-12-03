@@ -20,7 +20,7 @@ import {
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
 import { isOnline } from '../../shared/realtime/presence.js';
-import { enforceLimit, searchLimiter, usernameCheckLimiter } from '../../services/rate-limit.js';
+import { enforceLimit, searchLimiter, usernameCheckLimiter } from '../../shared/rate-limit.js';
 
 const USERNAME_CHANGE_COOLDOWN_DAYS = 30;
 

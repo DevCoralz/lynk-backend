@@ -2,8 +2,8 @@ import { TelegramClient, sessions } from 'telegram';
 import { Api } from 'telegram';
 
 const { StringSession } = sessions;
-import { config } from '../shared/config.js';
-import { HttpError } from '../shared/lib/errors.js';
+import { config } from './config.js';
+import { HttpError } from './lib/errors.js';
 
 let client: TelegramClient | null = null;
 let connecting: Promise<TelegramClient> | null = null;
