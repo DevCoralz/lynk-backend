@@ -1,5 +1,15 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
+import {
+  deviceInfoSchema,
+  forgotPasswordSchema,
+  loginSchema,
+  logoutSchema,
+  passwordSchema,
+  registerSchema,
+  refreshSchema,
+  resetPasswordSchema,
+  verifyEmailSchema,
+} from './schemas.js';
 import { config } from '../../shared/config.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { badRequest, conflict, unauthorized } from '../../shared/lib/errors.js';
@@ -16,35 +26,6 @@ import {
 import { SELF_COLUMNS, serializeSelf } from '../../shared/lib/user.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { sendPasswordReset, sendVerificationCode } from '../../services/mailer.js';
-
-const deviceInfoSchema = z.enum(['web', 'ios', 'android', 'desktop', 'other']).default('web');
-
-const passwordSchema = z
-  .string()
-  .min(8, 'Password must be at least 8 characters')
-  .max(72, 'Password must be at most 72 characters'); // bcrypt's limit
-
-const registerSchema = z.object({
-  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
-  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(320),
-  password: passwordSchema,
-  deviceInfo: deviceInfoSchema.optional(),
-});
-
-const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(320),
-  password: z.string().min(1, 'Password is required').max(72),
-  deviceInfo: deviceInfoSchema.optional(),
-});
-
-const refreshSchema = z.object({
-  refreshToken: z.string().min(10).optional(),
-  deviceInfo: deviceInfoSchema.optional(),
-});
-
-const logoutSchema = z.object({
-  refreshToken: z.string().min(10).optional(),
-});
 
 function readCookie(request: { headers: { cookie?: string } }, name: string): string | null {
   const header = request.headers.cookie;
@@ -75,20 +56,6 @@ function setRefreshCookie(reply: { header: (k: string, v: string) => unknown }, 
 function clearRefreshCookie(reply: { header: (k: string, v: string) => unknown }) {
   reply.header('Set-Cookie', 'lynk_refresh=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
 }
-
-const forgotPasswordSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(320),
-});
-
-const resetPasswordSchema = z.object({
-  token: z.string().min(10, 'token is required'),
-  password: passwordSchema,
-});
-
-const verifyEmailSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(320),
-  code: z.string().trim().regex(/^\d{6}$/, 'Code must be 6 digits'),
-});
 
 type SessionUser = {
   id: string;

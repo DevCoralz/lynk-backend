@@ -1,11 +1,15 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
+import {
+  channelIdParamSchema,
+  channelSettingsBodySchema,
+  chatSettingsBodySchema,
+  conversationIdParamSchema,
+  userSettingsBodySchema,
+} from './schemas.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { badRequest, forbidden, notFound } from '../../shared/lib/errors.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
-
-const idSchema = z.string().uuid();
 
 export async function settingsRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authMiddleware);
@@ -28,13 +32,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
 
   app.patch('/settings', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const body = z.object({
-      last_seen_visibility: z.enum(['everyone','contacts','nobody']).optional(),
-      profile_photo_visibility: z.enum(['everyone','contacts','nobody']).optional(),
-      status_visibility: z.enum(['contacts','contacts_except','selected','nobody']).optional(),
-      read_receipts: z.boolean().optional(),
-      group_add_permission: z.enum(['everyone','contacts','nobody']).optional(),
-    }).parse(request.body);
+    const body = userSettingsBodySchema.parse(request.body);
     // ensure row
     await withUser(user_id, (client) =>
       client.query('INSERT INTO user_settings (user_id) VALUES ($1) ON CONFLICT DO NOTHING', [user_id]),
@@ -56,7 +54,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
   // ---- chat settings
   app.get('/chats/:conversation_id/settings', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
     const { rows: conv } = await systemPool.query('SELECT id FROM conversations WHERE id=$1', [params.conversation_id]);
     if (!conv[0]) throw notFound('Conversation not found');
     const { rowCount } = await systemPool.query('SELECT 1 FROM conversation_participants WHERE conversation_id=$1 AND user_id=$2', [params.conversation_id, user_id]);
@@ -69,17 +67,12 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
 
   app.patch('/chats/:conversation_id/settings', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
     const { rows: conv } = await systemPool.query('SELECT id FROM conversations WHERE id=$1', [params.conversation_id]);
     if (!conv[0]) throw notFound('Conversation not found');
     const { rowCount } = await systemPool.query('SELECT 1 FROM conversation_participants WHERE conversation_id=$1 AND user_id=$2', [params.conversation_id, user_id]);
     if (!rowCount) throw forbidden('You do not have access to this conversation');
-    const body = z.object({
-      muted_until: z.string().datetime().nullable().optional(),
-      pinned: z.boolean().optional(),
-      archived: z.boolean().optional(),
-      wallpaper: z.string().trim().max(64).nullable().optional(),
-    }).parse(request.body);
+    const body = chatSettingsBodySchema.parse(request.body);
     await withUser(user_id, (client) =>
       client.query('INSERT INTO chat_settings (user_id, conversation_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [user_id, params.conversation_id]),
     );
@@ -99,7 +92,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
   // ---- channel settings
   app.get('/channels/:id/settings', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: idSchema }).parse(request.params);
+    const params = channelIdParamSchema.parse(request.params);
     const { rows: ch } = await systemPool.query('SELECT is_public FROM channels WHERE id=$1', [params.id]);
     if (!ch[0]) throw notFound('Channel not found');
     if (!ch[0].is_public) {
@@ -114,14 +107,14 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
 
   app.patch('/channels/:id/settings', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: idSchema }).parse(request.params);
+    const params = channelIdParamSchema.parse(request.params);
     const { rows: ch } = await systemPool.query('SELECT is_public FROM channels WHERE id=$1', [params.id]);
     if (!ch[0]) throw notFound('Channel not found');
     if (!ch[0].is_public) {
       const { rows: f } = await systemPool.query('SELECT 1 FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [params.id, user_id]);
       if (!f[0]) throw forbidden('You do not have access to this channel');
     }
-    const body = z.object({ muted_until: z.string().datetime().nullable().optional(), comments_enabled: z.boolean().optional() }).parse(request.body);
+    const body = channelSettingsBodySchema.parse(request.body);
     await withUser(user_id, (client) =>
       client.query('INSERT INTO channel_settings (user_id, channel_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [user_id, params.id]),
     );

@@ -1,5 +1,13 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
+import {
+  idSchema,
+  searchUsersQuerySchema,
+  setupSchema,
+  updateMeSchema,
+  userIdParamSchema,
+  usernameBodySchema,
+  usernameParamSchema,
+} from './schemas.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { HttpError, badRequest, conflict, notFound } from '../../shared/lib/errors.js';
 import { PUBLIC_COLUMNS, SEARCH_COLUMNS, SELF_COLUMNS, serializePublic, serializeSelf } from '../../shared/lib/user.js';
@@ -14,29 +22,7 @@ import { requireProfileSetup } from '../../shared/middleware/profile.js';
 import { isOnline } from '../../shared/realtime/presence.js';
 import { enforceLimit, searchLimiter, usernameCheckLimiter } from '../../services/rate-limit.js';
 
-const idSchema = z.string().uuid('Not a valid user id');
 const USERNAME_CHANGE_COOLDOWN_DAYS = 30;
-
-const updateMeSchema = z
-  .object({
-    name: z.string().trim().min(2).max(100).optional(),
-    bio: z.string().trim().max(500).nullable().optional(),
-    profilePic: profilePicSchema.nullable().optional(),
-    dateOfBirth: dateOfBirthSchema.optional(),
-  })
-  .refine((value) => Object.keys(value).length > 0, {
-    message: 'Provide at least one field to update',
-  });
-
-const setupSchema = z.object({
-  username: usernameSchema,
-  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
-  dateOfBirth: dateOfBirthSchema,
-  bio: z.string().trim().max(500).nullable().optional(),
-  profilePic: profilePicSchema.nullable().optional(),
-});
-
-const usernameBodySchema = z.object({ username: usernameSchema });
 
 /** Escapes LIKE wildcards so a query of "%" matches a literal percent sign. */
 function escapeLike(value: string): string {
@@ -234,9 +220,7 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
     const { user_id } = currentUser(request);
     enforceLimit(searchLimiter, user_id, 'Too many searches. Try again shortly.');
 
-    const query = z
-      .object({ q: z.string().trim().min(3, 'Search needs at least 3 characters').max(50) })
-      .parse(request.query);
+    const query = searchUsersQuerySchema.parse(request.query);
 
     const pattern = `%${escapeLike(query.q)}%`;
 
@@ -257,9 +241,7 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/users/username/:username', { preHandler: requireProfileSetup }, async (request, reply) => {
-    const params = z
-      .object({ username: z.string().trim().toLowerCase().min(3).max(30) })
-      .parse(request.params);
+    const params = usernameParamSchema.parse(request.params);
 
     const { rows } = await systemPool.query(
       `SELECT ${PUBLIC_COLUMNS} FROM users
@@ -277,7 +259,7 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
   // Cross-user read: RLS is own-row only, so this uses the owner pool with an
   // explicit column allow-list (no email, hash, date of birth or verification state).
   app.get('/users/:id', async (request, reply) => {
-    const params = z.object({ id: idSchema }).parse(request.params);
+    const params = userIdParamSchema.parse(request.params);
 
     const { rows } = await systemPool.query(`SELECT ${PUBLIC_COLUMNS} FROM users WHERE id = $1`, [
       params.id,

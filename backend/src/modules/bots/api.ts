@@ -1,5 +1,19 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { z, ZodError } from 'zod';
+import { ZodError } from 'zod';
+import {
+  answerCallbackQueryBodySchema,
+  deleteMessageBodySchema,
+  deleteWebhookBodySchema,
+  editMessageTextBodySchema,
+  getFileBodySchema,
+  getChatBodySchema,
+  getUpdatesBodySchema,
+  sendMessageBodySchema,
+  sendChatActionBodySchema,
+  sendMediaBodySchema,
+  setMyCommandsBodySchema,
+  setWebhookBodySchema,
+} from './schemas.js';
 import { config } from '../../shared/config.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { HttpError, badRequest, notFound } from '../../shared/lib/errors.js';
@@ -95,14 +109,7 @@ async function sendMedia(
   payload: Record<string, unknown>,
   kind: string,
 ): Promise<unknown> {
-  const body = z
-    .object({
-      chat_id: z.union([z.string(), z.number()]),
-      media_id: z.string().uuid('media_id must be a media id'),
-      caption: z.string().max(5000).optional(),
-      reply_markup: z.unknown().optional(),
-    })
-    .parse(payload);
+  const body = sendMediaBodySchema.parse(payload);
 
   const { rows } = await systemPool.query(
     'SELECT mime_type FROM media WHERE id = $1 AND uploader_id = $2',
@@ -135,14 +142,7 @@ const handlers: Record<string, Handler> = {
   }),
 
   getUpdates: async (bot, payload) => {
-    const body = z
-      .object({
-        offset: z.coerce.number().int().min(0).optional(),
-        limit: z.coerce.number().int().min(1).max(100).default(100),
-        timeout: z.coerce.number().int().min(0).max(25).default(0),
-        allowed_updates: z.array(z.string()).optional(),
-      })
-      .parse(payload);
+    const body = getUpdatesBodySchema.parse(payload);
 
     return getUpdates(
       bot.id,
@@ -154,13 +154,7 @@ const handlers: Record<string, Handler> = {
   },
 
   setWebhook: async (bot, payload) => {
-    const body = z
-      .object({
-        url: z.string().min(1, 'url is required').max(2048),
-        secret_token: z.string().max(256).optional(),
-        drop_pending_updates: z.coerce.boolean().optional(),
-      })
-      .parse(payload);
+    const body = setWebhookBodySchema.parse(payload);
 
     if (!(await isValidWebhookUrl(body.url))) {
       throw badRequest('Webhooks need an https URL (http is allowed on localhost)');
@@ -172,7 +166,7 @@ const handlers: Record<string, Handler> = {
   },
 
   deleteWebhook: async (bot, payload) => {
-    const body = z.object({ drop_pending_updates: z.coerce.boolean().optional() }).parse(payload);
+    const body = deleteWebhookBodySchema.parse(payload);
     if (body.drop_pending_updates) await dropPendingUpdates(bot.id);
     await clearWebhook(bot.id);
     return true;
@@ -198,14 +192,7 @@ const handlers: Record<string, Handler> = {
   },
 
   sendMessage: async (bot, payload) => {
-    const body = z
-      .object({
-        chat_id: z.union([z.string(), z.number()]),
-        text: z.string().min(1, 'text is required').max(5000),
-        reply_markup: z.unknown().optional(),
-        disable_notification: z.coerce.boolean().optional(),
-      })
-      .parse(payload);
+    const body = sendMessageBodySchema.parse(payload);
 
     const conversationId = await resolveChat(bot, body.chat_id);
     const markup = normalizeReplyMarkup(body.reply_markup);
@@ -214,14 +201,7 @@ const handlers: Record<string, Handler> = {
   },
 
   editMessageText: async (bot, payload) => {
-    const body = z
-      .object({
-        chat_id: z.union([z.string(), z.number()]),
-        message_id: z.string().uuid('message_id must be a message id'),
-        text: z.string().max(5000),
-        reply_markup: z.unknown().optional(),
-      })
-      .parse(payload);
+    const body = editMessageTextBodySchema.parse(payload);
 
     const conversationId = await resolveChat(bot, body.chat_id);
     const markup = normalizeReplyMarkup(body.reply_markup);
@@ -243,12 +223,7 @@ const handlers: Record<string, Handler> = {
   },
 
   deleteMessage: async (bot, payload) => {
-    const body = z
-      .object({
-        chat_id: z.union([z.string(), z.number()]),
-        message_id: z.string().uuid('message_id must be a message id'),
-      })
-      .parse(payload);
+    const body = deleteMessageBodySchema.parse(payload);
 
     const conversationId = await resolveChat(bot, body.chat_id);
     const { rowCount } = await withUser(bot.user_id, (client) =>
@@ -268,12 +243,7 @@ const handlers: Record<string, Handler> = {
   },
 
   sendChatAction: async (bot, payload) => {
-    const body = z
-      .object({
-        chat_id: z.union([z.string(), z.number()]),
-        action: z.string().default('typing'),
-      })
-      .parse(payload);
+    const body = sendChatActionBodySchema.parse(payload);
 
     const conversationId = await resolveChat(bot, body.chat_id);
     emitToConversation(conversationId, 'typing', {
@@ -285,7 +255,7 @@ const handlers: Record<string, Handler> = {
   },
 
   getChat: async (bot, payload) => {
-    const body = z.object({ chat_id: z.union([z.string(), z.number()]) }).parse(payload);
+    const body = getChatBodySchema.parse(payload);
     const conversationId = await resolveChat(bot, body.chat_id);
 
     const { rows } = await systemPool.query(
@@ -310,20 +280,14 @@ const handlers: Record<string, Handler> = {
   },
 
   answerCallbackQuery: async (bot, payload) => {
-    const body = z
-      .object({
-        callback_query_id: z.string().uuid('callback_query_id is required'),
-        text: z.string().max(200).optional(),
-        show_alert: z.coerce.boolean().optional(),
-      })
-      .parse(payload);
+    const body = answerCallbackQueryBodySchema.parse(payload);
 
     await answerCallbackQuery(bot.id, body.callback_query_id, body.text ?? null, Boolean(body.show_alert));
     return true;
   },
 
   setMyCommands: async (bot, payload) => {
-    const body = z.object({ commands: z.unknown() }).parse(payload);
+    const body = setMyCommandsBodySchema.parse(payload);
     await setBotCommands(bot.id, normalizeCommands(body.commands));
     return true;
   },
@@ -341,7 +305,7 @@ const handlers: Record<string, Handler> = {
   sendDocument: (bot, payload) => sendMedia(bot, payload, 'document'),
 
   getFile: async (bot, payload) => {
-    const body = z.object({ media_id: z.string().uuid('media_id is required') }).parse(payload);
+    const body = getFileBodySchema.parse(payload);
 
     const { rows } = await systemPool.query(
       `SELECT m.id, m.file_name, m.mime_type, m.size_bytes, m.kind

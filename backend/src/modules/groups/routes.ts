@@ -1,11 +1,22 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
+import {
+  addMemberBodySchema,
+  avatarBodySchema,
+  codeParamSchema,
+  conversationAndRequestParamSchema,
+  conversationAndUserParamSchema,
+  conversationIdParamSchema,
+  createGroupBodySchema,
+  groupSettingsBodySchema,
+  idSchema,
+  roleBodySchema,
+  transferOwnershipBodySchema,
+  updateGroupBodySchema,
+} from './schemas.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { badRequest, forbidden, notFound, conflict } from '../../shared/lib/errors.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
-
-const idSchema = z.string().uuid();
 
 export async function groupRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authMiddleware);
@@ -13,11 +24,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/groups', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const body = z.object({
-      name: z.string().trim().min(1).max(64),
-      description: z.string().trim().max(512).optional(),
-      member_ids: z.array(z.string().uuid()).default([]),
-    }).parse(request.body);
+    const body = createGroupBodySchema.parse(request.body);
 
     const client = await systemPool.connect();
     let conversationId = '';
@@ -57,7 +64,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/groups/:conversation_id', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
     const { rows: g } = await systemPool.query('SELECT conversation_id FROM groups WHERE conversation_id=$1', [params.conversation_id]);
     if (!g[0]) throw notFound('Group not found');
     await assertMember(user_id, params.conversation_id);
@@ -70,14 +77,11 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
   app.patch('/groups/:conversation_id', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
     const { rows: g } = await systemPool.query('SELECT conversation_id FROM groups WHERE conversation_id=$1', [params.conversation_id]);
     if (!g[0]) throw notFound('Group not found');
     await assertAdmin(user_id, params.conversation_id);
-    const body = z.object({
-      name: z.string().trim().min(1).max(64).optional(),
-      description: z.string().trim().max(512).nullable().optional(),
-    }).parse(request.body);
+    const body = updateGroupBodySchema.parse(request.body);
     const sets: string[] = []; const vals: unknown[] = [];
     if (body.name !== undefined) { vals.push(body.name); sets.push(`name=$${vals.length}`); }
     if (body.description !== undefined) { vals.push(body.description); sets.push(`description=$${vals.length}`); }
@@ -91,11 +95,11 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/groups/:conversation_id/members', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
     const { rows: g } = await systemPool.query('SELECT conversation_id FROM groups WHERE conversation_id=$1', [params.conversation_id]);
     if (!g[0]) throw notFound('Group not found');
     await assertAdmin(user_id, params.conversation_id);
-    const body = z.object({ user_id: z.string().uuid(), role: z.enum(['member','admin']).default('member') }).parse(request.body);
+    const body = addMemberBodySchema.parse(request.body);
     try {
       await withUser(user_id, (client) =>
         client.query(
@@ -111,7 +115,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete('/groups/:conversation_id/members/:user_id', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema, user_id: z.string().uuid() }).parse(request.params);
+    const params = conversationAndUserParamSchema.parse(request.params);
     const { rows: g } = await systemPool.query('SELECT owner_id FROM groups WHERE conversation_id=$1', [params.conversation_id]);
     if (!g[0]) throw notFound('Group not found');
     if (g[0].owner_id === params.user_id) throw forbidden('Cannot remove the group owner');
@@ -125,12 +129,12 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
   app.patch('/groups/:conversation_id/members/:user_id', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema, user_id: z.string().uuid() }).parse(request.params);
+    const params = conversationAndUserParamSchema.parse(request.params);
     const { rows: g } = await systemPool.query('SELECT owner_id FROM groups WHERE conversation_id=$1', [params.conversation_id]);
     if (!g[0]) throw notFound('Group not found');
     if (g[0].owner_id === params.user_id) throw forbidden('Cannot change the owner role');
     await assertAdmin(user_id, params.conversation_id);
-    const body = z.object({ role: z.enum(['member','admin']) }).parse(request.body);
+    const body = roleBodySchema.parse(request.body);
     await withUser(user_id, (client) =>
       client.query(
         `UPDATE conversation_participants SET role=$3 WHERE conversation_id=$1 AND user_id=$2`,
@@ -142,7 +146,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/groups/:conversation_id/settings', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
     const { rows: g } = await systemPool.query('SELECT conversation_id FROM groups WHERE conversation_id=$1', [params.conversation_id]);
     if (!g[0]) throw notFound('Group not found');
     await assertMember(user_id, params.conversation_id);
@@ -152,16 +156,11 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
   app.patch('/groups/:conversation_id/settings', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
     const { rows: g } = await systemPool.query('SELECT conversation_id FROM groups WHERE conversation_id=$1', [params.conversation_id]);
     if (!g[0]) throw notFound('Group not found');
     await assertAdmin(user_id, params.conversation_id);
-    const body = z.object({
-      who_can_send: z.enum(['all','admins']).optional(),
-      who_can_add: z.enum(['all','admins']).optional(),
-      who_can_edit_info: z.enum(['all','admins']).optional(),
-      slow_mode_seconds: z.number().int().min(0).max(86400).optional(),
-    }).parse(request.body);
+    const body = groupSettingsBodySchema.parse(request.body);
     const sets: string[] = []; const vals: unknown[] = [];
     if (body.who_can_send !== undefined) { vals.push(body.who_can_send); sets.push(`who_can_send=$${vals.length}`); }
     if (body.who_can_add !== undefined) { vals.push(body.who_can_add); sets.push(`who_can_add=$${vals.length}`); }
@@ -178,7 +177,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
   // ---- leave group
   app.post('/groups/:conversation_id/leave', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
     const { rows: g } = await systemPool.query('SELECT owner_id FROM groups WHERE conversation_id=$1', [params.conversation_id]);
     if (!g[0]) throw notFound('Group not found');
     if (g[0].owner_id === user_id) throw badRequest('Owner must transfer ownership before leaving');
@@ -191,8 +190,8 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
   // ---- transfer ownership
   app.post('/groups/:conversation_id/transfer-ownership', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema }).parse(request.params);
-    const body = z.object({ user_id: z.string().uuid() }).parse(request.body);
+    const params = conversationIdParamSchema.parse(request.params);
+    const body = transferOwnershipBodySchema.parse(request.body);
     const { rows: g } = await systemPool.query('SELECT owner_id FROM groups WHERE conversation_id=$1', [params.conversation_id]);
     if (!g[0]) throw notFound('Group not found');
     if (g[0].owner_id !== user_id) throw forbidden('Only owner can transfer ownership');
@@ -212,11 +211,11 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
   // ---- avatar
   app.patch('/groups/:conversation_id/avatar', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
     const { rows: g } = await systemPool.query('SELECT conversation_id FROM groups WHERE conversation_id=$1', [params.conversation_id]);
     if (!g[0]) throw notFound('Group not found');
     await assertAdmin(user_id, params.conversation_id);
-    const body = z.object({ media_id: z.string().uuid() }).parse(request.body);
+    const body = avatarBodySchema.parse(request.body);
     await withUser(user_id, (client) =>
       client.query('UPDATE groups SET avatar_media_id=$2, updated_at=now() WHERE conversation_id=$1', [params.conversation_id, body.media_id]),
     );
@@ -226,7 +225,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
   // ---- invite link
   app.post('/groups/:conversation_id/invite-link', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
     const { rows: g } = await systemPool.query('SELECT conversation_id FROM groups WHERE conversation_id=$1', [params.conversation_id]);
     if (!g[0]) throw notFound('Group not found');
     await assertAdmin(user_id, params.conversation_id);
@@ -237,7 +236,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete('/groups/:conversation_id/invite-link', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
     const { rows: g } = await systemPool.query('SELECT conversation_id FROM groups WHERE conversation_id=$1', [params.conversation_id]);
     if (!g[0]) throw notFound('Group not found');
     await assertAdmin(user_id, params.conversation_id);
@@ -247,7 +246,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
   // ---- join preview/join by code (public preview no auth details)
   app.get('/groups/join/:code', async (request, reply) => {
-    const params = z.object({ code: z.string() }).parse(request.params);
+    const params = codeParamSchema.parse(request.params);
     const { rows } = await systemPool.query(
       `SELECT g.name, g.avatar_media_id, (SELECT count(*)::int FROM conversation_participants p WHERE p.conversation_id=g.conversation_id) AS member_count, g.join_policy
        FROM groups g WHERE g.invite_code=$1`, [params.code],
@@ -258,7 +257,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/groups/join/:code', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ code: z.string() }).parse(request.params);
+    const params = codeParamSchema.parse(request.params);
     const { rows } = await systemPool.query('SELECT conversation_id, join_policy FROM groups WHERE invite_code=$1', [params.code]);
     if (!rows[0]) throw notFound('Invite not found');
     const cid = rows[0].conversation_id;
@@ -283,7 +282,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
   // ---- join requests
   app.get('/groups/:conversation_id/join-requests', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
     const { rows: g } = await systemPool.query('SELECT conversation_id FROM groups WHERE conversation_id=$1', [params.conversation_id]);
     if (!g[0]) throw notFound('Group not found');
     await assertAdmin(user_id, params.conversation_id);
@@ -296,7 +295,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/groups/:conversation_id/join-requests/:request_id/approve', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema, request_id: z.string().uuid() }).parse(request.params);
+    const params = conversationAndRequestParamSchema.parse(request.params);
     await assertAdmin(user_id, params.conversation_id);
     const { rows } = await systemPool.query('SELECT user_id FROM group_join_requests WHERE id=$1 AND conversation_id=$2', [params.request_id, params.conversation_id]);
     if (!rows[0]) throw notFound('Request not found');
@@ -312,7 +311,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/groups/:conversation_id/join-requests/:request_id/deny', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: idSchema, request_id: z.string().uuid() }).parse(request.params);
+    const params = conversationAndRequestParamSchema.parse(request.params);
     await assertAdmin(user_id, params.conversation_id);
     await systemPool.query(`UPDATE group_join_requests SET status='denied' WHERE id=$1 AND conversation_id=$2`, [params.request_id, params.conversation_id]);
     return reply.send({ ok: true });

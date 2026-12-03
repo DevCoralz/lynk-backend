@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
+import { mediaIdParamSchema } from './schemas.js';
 import { config } from '../../shared/config.js';
 import { HttpError, badRequest } from '../../shared/lib/errors.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
@@ -7,8 +7,6 @@ import { requireProfileSetup } from '../../shared/middleware/profile.js';
 import { downloadMedia, uploadMedia, deleteMedia, isAllowedMime, sanitizeFileName, normalizeMime } from './service.js';
 import { enforceLimit, uploadLimiter } from '../../services/rate-limit.js';
 import { isTelegramConfigured } from '../../services/telegram.js';
-
-const mediaIdSchema = z.string().uuid('Not a valid media id');
 
 function requireStorage(): void {
   if (!isTelegramConfigured()) {
@@ -73,7 +71,7 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
   app.get('/media/:media_id', async (request, reply) => {
     requireStorage();
     const { user_id } = currentUser(request);
-    const params = z.object({ media_id: mediaIdSchema }).parse(request.params);
+    const params = mediaIdParamSchema.parse(request.params);
 
     const { row, data } = await downloadMedia(user_id, params.media_id);
 
@@ -87,7 +85,7 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
   app.get('/media/:media_id/thumbnail', async (request, reply) => {
     requireStorage();
     const { user_id } = currentUser(request);
-    const params = z.object({ media_id: mediaIdSchema }).parse(request.params);
+    const params = mediaIdParamSchema.parse(request.params);
 
     const { row, data } = await downloadMedia(user_id, params.media_id);
 
@@ -99,7 +97,7 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
   app.delete('/media/:media_id', async (request, reply) => {
     requireStorage();
     const { user_id } = currentUser(request);
-    const params = z.object({ media_id: mediaIdSchema }).parse(request.params);
+    const params = mediaIdParamSchema.parse(request.params);
 
     await deleteMedia(user_id, params.media_id);
     return reply.status(204).send();

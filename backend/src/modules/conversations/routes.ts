@@ -1,5 +1,15 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
+import {
+  callbackBodySchema,
+  conversationIdParamSchema,
+  conversationIdSchema,
+  createSchema,
+  forwardMessageBodySchema,
+  historySchema,
+  messageIdParamSchema,
+  messageIdSchema,
+  messageSchema,
+} from './schemas.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { HttpError, badRequest, forbidden, notFound } from '../../shared/lib/errors.js';
 import { CHAT_USER_COLUMNS, serializeChatUser } from '../../shared/lib/user.js';
@@ -23,22 +33,6 @@ import {
   enforceLimit,
   messageLimiter,
 } from '../../services/rate-limit.js';
-
-const conversationIdSchema = z.string().uuid('Not a valid conversation id');
-const messageIdSchema = z.string().uuid('Not a valid message id');
-
-const createSchema = z.object({ other_user_id: z.string().uuid('other_user_id must be a user id') });
-const messageSchema = z.object({
-  text: messageTextSchema.optional().default(''),
-  media_id: z.string().uuid('Invalid media id').optional(),
-  sticker_id: z.string().uuid('Invalid sticker id').optional(),
-  view_once: z.boolean().optional().default(false),
-  view_once_text: z.boolean().optional().default(false),
-});
-const historySchema = z.object({
-  cursor: z.string().uuid('cursor must be a message id').optional(),
-  limit: z.coerce.number().int().min(1).max(50).default(50),
-});
 
 const MESSAGE_COLUMNS =
   'id, conversation_id, sender_id, text, media_id, view_once, opened_at, created_at, deleted_at, reply_markup';
@@ -197,7 +191,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
   // -------------------------------------------------------- one conversation
   app.get('/conversations/:conversation_id', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: conversationIdSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
 
     await assertParticipant(user_id, params.conversation_id);
 
@@ -239,7 +233,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
   // Leave / hide for me only; the other side keeps the thread.
   app.delete('/conversations/:conversation_id', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: conversationIdSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
 
     const { rowCount } = await withUser(user_id, (client) =>
       client.query(
@@ -258,7 +252,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
   // -------------------------------------------------------------- messages
   app.post('/conversations/:conversation_id/messages', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: conversationIdSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
     const body = messageSchema.parse(request.body);
     const text = body.text ?? '';
     // Reject empty messages before spending the user's quota.
@@ -273,7 +267,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/conversations/:conversation_id/messages', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: conversationIdSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
     const query = historySchema.parse(request.query);
 
     await assertParticipant(user_id, params.conversation_id);
@@ -313,7 +307,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
 
   app.patch('/conversations/:conversation_id/read', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ conversation_id: conversationIdSchema }).parse(request.params);
+    const params = conversationIdParamSchema.parse(request.params);
 
     const readAt = await markConversationRead(user_id, params.conversation_id);
 
@@ -323,8 +317,8 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
   // A tap on a bot's inline button becomes a callback_query update.
   app.post('/messages/:message_id/callback', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ message_id: messageIdSchema }).parse(request.params);
-    const body = z.object({ data: z.string().min(1).max(64) }).parse(request.body);
+    const params = messageIdParamSchema.parse(request.params);
+    const body = callbackBodySchema.parse(request.body);
 
     const { rows } = await systemPool.query(
       `SELECT m.conversation_id, b.id AS bot_id
@@ -365,7 +359,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
   // Soft delete: the other side still sees "This message was deleted".
   app.delete('/messages/:message_id', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ message_id: messageIdSchema }).parse(request.params);
+    const params = messageIdParamSchema.parse(request.params);
 
     const { rowCount } = await withUser(user_id, (client) =>
       client.query(
@@ -385,7 +379,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
   // ------------------------------------------------------- view-once media fetch
   app.get('/messages/:message_id/view-once', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ message_id: messageIdSchema }).parse(request.params);
+    const params = messageIdParamSchema.parse(request.params);
 
     const { rows } = await systemPool.query(
       `SELECT id, conversation_id, sender_id, media_id, view_once, opened_at
@@ -435,7 +429,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
   // ------------------------------------------------------- open view-once text
   app.post('/messages/:message_id/open', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ message_id: messageIdSchema }).parse(request.params);
+    const params = messageIdParamSchema.parse(request.params);
     const { rows } = await systemPool.query(
       `SELECT id, conversation_id, sender_id, text, view_once_text, opened_at FROM messages WHERE id = $1`,
       [params.message_id],
@@ -462,8 +456,8 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
   // ------------------------------------------------------- forward message
   app.post('/messages/:message_id/forward', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ message_id: messageIdSchema }).parse(request.params);
-    const body = z.object({ conversation_id: conversationIdSchema }).parse(request.body);
+    const params = messageIdParamSchema.parse(request.params);
+    const body = forwardMessageBodySchema.parse(request.body);
 
     const { rows } = await systemPool.query(
       `SELECT id, conversation_id, sender_id, text, media_id, view_once FROM messages WHERE id = $1`,

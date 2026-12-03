@@ -1,21 +1,13 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
+import {
+  createStatusBodySchema,
+  reactBodySchema,
+  statusIdParamSchema,
+} from './schemas.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { badRequest, forbidden, notFound } from '../../shared/lib/errors.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
-
-const statusIdSchema = z.string().uuid();
-
-const createSchema = z.object({
-  type: z.enum(['text', 'image', 'video', 'voice']),
-  text: z.string().trim().max(500).optional(),
-  media_id: z.string().uuid().optional(),
-  bg_color: z.string().trim().max(16).optional(),
-  audience: z.enum(['contacts', 'contacts_except', 'selected']).default('contacts'),
-  audience_ids: z.array(z.string().uuid()).default([]),
-  expires_in_hours: z.number().int().min(1).max(24).default(24),
-});
 
 /** Whether `userId` may view `status` (author always may). */
 function canView(status: { author_id: string; expires_at: string | Date; audience: string; audience_ids: string[] | null }, userId: string): boolean {
@@ -34,7 +26,7 @@ export async function statusRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/status', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const body = createSchema.parse(request.body);
+    const body = createStatusBodySchema.parse(request.body);
     if (body.type === 'text' && !body.text) throw badRequest('text is required for text status');
     if (body.type !== 'text' && !body.media_id) throw badRequest('media_id is required');
 
@@ -89,7 +81,7 @@ export async function statusRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/status/:id', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: statusIdSchema }).parse(request.params);
+    const params = statusIdParamSchema.parse(request.params);
     const status = await loadStatus(params.id);
     if (!canView(status, user_id)) throw forbidden('You do not have access to this status');
     return reply.send({ status });
@@ -97,7 +89,7 @@ export async function statusRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/status/:id/view', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: statusIdSchema }).parse(request.params);
+    const params = statusIdParamSchema.parse(request.params);
     const status = await loadStatus(params.id);
     if (!canView(status, user_id)) throw forbidden('You do not have access to this status');
     await withUser(user_id, (client) =>
@@ -111,8 +103,8 @@ export async function statusRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/status/:id/react', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: statusIdSchema }).parse(request.params);
-    const body = z.object({ emoji: z.string().min(1).max(8) }).parse(request.body);
+    const params = statusIdParamSchema.parse(request.params);
+    const body = reactBodySchema.parse(request.body);
     const status = await loadStatus(params.id);
     if (!canView(status, user_id)) throw forbidden('You do not have access to this status');
     await withUser(user_id, (client) =>
@@ -127,7 +119,7 @@ export async function statusRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete('/status/:id', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: statusIdSchema }).parse(request.params);
+    const params = statusIdParamSchema.parse(request.params);
     const { rowCount } = await withUser(user_id, (client) =>
       client.query('DELETE FROM status_updates WHERE id = $1 AND author_id = $2', [params.id, user_id]),
     );

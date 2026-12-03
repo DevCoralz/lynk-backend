@@ -1,5 +1,17 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
+import {
+  attachPaymentBodySchema,
+  chainParamSchema,
+  createWalletBodySchema,
+  estimateFeeBodySchema,
+  freezeBodySchema,
+  pinBodySchema,
+  rateQuerySchema,
+  sendBodySchema,
+  transactionsQuerySchema,
+  userIdParamSchema,
+  walletIdParamSchema,
+} from './schemas.js';
 import { badRequest, forbidden } from '../../shared/lib/errors.js';
 import { authMiddleware, currentUser, requireRole } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
@@ -10,16 +22,13 @@ import {
 } from './service.js';
 import { enforceLimit, walletSendLimiter } from '../../services/rate-limit.js';
 
-const walletIdSchema = z.string().uuid('Not a valid wallet id');
-const userIdSchema = z.string().uuid('Not a valid user id');
-
 export async function walletRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authMiddleware);
   app.addHook('preHandler', requireProfileSetup);
 
   app.post('/wallets', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const body = z.object({ chain: z.string().trim().min(1) }).parse(request.body);
+    const body = createWalletBodySchema.parse(request.body);
     const wallet = await createWallet(user_id, body.chain);
     return reply.status(201).send({ wallet });
   });
@@ -32,57 +41,44 @@ export async function walletRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/wallets/:id', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: walletIdSchema }).parse(request.params);
+    const params = walletIdParamSchema.parse(request.params);
     const wallet = await getWallet(user_id, params.id);
     return reply.send({ wallet });
   });
 
   app.get('/wallets/:id/transactions', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: walletIdSchema }).parse(request.params);
-    const query = z.object({
-      asset: z.string().optional(),
-      direction: z.enum(['in', 'out']).optional(),
-      from: z.string().optional(),
-      to: z.string().optional(),
-      cursor: z.string().uuid().optional(),
-      limit: z.coerce.number().int().min(1).max(100).default(50),
-    }).parse(request.query);
+    const params = walletIdParamSchema.parse(request.params);
+    const query = transactionsQuerySchema.parse(request.query);
     const txs = await listTransactions(user_id, params.id, query);
     return reply.send({ transactions: txs });
   });
 
   app.post('/wallets/:id/deposit-address', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: walletIdSchema }).parse(request.params);
+    const params = walletIdParamSchema.parse(request.params);
     const res = await depositAddress(params.id, user_id);
     return reply.send(res);
   });
 
   app.post('/wallets/:id/estimate-fee', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: walletIdSchema }).parse(request.params);
-    const body = z.object({ asset: z.string().optional(), to: z.string().optional(), amount: z.number().optional() }).parse(request.body ?? {});
+    const params = walletIdParamSchema.parse(request.params);
+    const body = estimateFeeBodySchema.parse(request.body ?? {});
     const res = await estimateFee(params.id, user_id);
     return reply.send(res);
   });
 
   app.get('/wallets/:id/rate', async (request, reply) => {
-    const query = z.object({ asset: z.string(), fiat: z.string() }).parse(request.query);
+    const query = rateQuerySchema.parse(request.query);
     const res = await getRate(query.asset, query.fiat);
     return reply.send(res);
   });
 
   app.post('/wallets/:id/send', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: walletIdSchema }).parse(request.params);
-    const body = z.object({
-      to: z.string().trim().min(1),
-      asset: z.string().trim().min(1),
-      amount: z.number(),
-      pin: z.string().optional(),
-      idempotency_key: z.string().trim().min(1).max(128).optional(),
-    }).parse(request.body);
+    const params = walletIdParamSchema.parse(request.params);
+    const body = sendBodySchema.parse(request.body);
 
     enforceLimit(walletSendLimiter, params.id, 'Too many sends for this wallet');
 
@@ -92,7 +88,7 @@ export async function walletRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/payments/attach', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const body = z.object({ conversation_id: z.string().uuid(), wallet_transaction_id: z.string().uuid() }).parse(request.body);
+    const body = attachPaymentBodySchema.parse(request.body);
     // verify tx ownership
     const { rows: txRows } = await (await import('../../shared/db/pool.js')).systemPool.query(
       `SELECT t.id, w.user_id FROM wallet_transactions t JOIN wallets w ON w.id = t.wallet_id WHERE t.id = $1`,
@@ -111,7 +107,7 @@ export async function walletRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/wallets/pin', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const body = z.object({ pin: z.string().min(4).max(16) }).parse(request.body);
+    const body = pinBodySchema.parse(request.body);
     await setPin(user_id, body.pin);
     return reply.status(204).send();
   });
@@ -120,8 +116,8 @@ export async function walletRoutes(app: FastifyInstance): Promise<void> {
     // admin only
     const { user_id, role } = currentUser(request);
     if (role !== 'admin') throw forbidden('Admin role required');
-    const params = z.object({ id: walletIdSchema }).parse(request.params);
-    const body = z.object({ frozen: z.boolean(), reason: z.string().optional() }).parse(request.body);
+    const params = walletIdParamSchema.parse(request.params);
+    const body = freezeBodySchema.parse(request.body);
     await freezeWallet(user_id, params.id, body.frozen, body.reason);
     return reply.status(204).send();
   });
@@ -135,7 +131,7 @@ export async function adminWalletRoutes(app: FastifyInstance): Promise<void> {
   app.get('/admin/wallets/:user_id', async (request, reply) => {
     const { user_id: actor, role } = currentUser(request);
     if (role !== 'admin') throw forbidden('Admin role required');
-    const params = z.object({ user_id: userIdSchema }).parse(request.params);
+    const params = userIdParamSchema.parse(request.params);
     const wallets = await adminWalletView(actor, params.user_id);
     return reply.send({ wallets });
   });
@@ -143,8 +139,8 @@ export async function adminWalletRoutes(app: FastifyInstance): Promise<void> {
   app.post('/admin/wallets/:id/freeze', async (request, reply) => {
     const { user_id: actor, role } = currentUser(request);
     if (role !== 'admin') throw forbidden('Admin role required');
-    const params = z.object({ id: walletIdSchema }).parse(request.params);
-    const body = z.object({ frozen: z.boolean(), reason: z.string().optional() }).parse(request.body);
+    const params = walletIdParamSchema.parse(request.params);
+    const body = freezeBodySchema.parse(request.body);
     await freezeWallet(actor, params.id, body.frozen, body.reason);
     return reply.status(204).send();
   });
@@ -153,7 +149,7 @@ export async function adminWalletRoutes(app: FastifyInstance): Promise<void> {
 // Webhook endpoint (internal) - registered separately without auth.
 export async function chainWebhookRoutes(app: FastifyInstance): Promise<void> {
   app.post('/webhooks/chain/:chain', async (request, reply) => {
-    const params = z.object({ chain: z.string() }).parse(request.params);
+    const params = chainParamSchema.parse(request.params);
     await handleChainWebhook(params.chain, request.body);
     return reply.status(204).send();
   });

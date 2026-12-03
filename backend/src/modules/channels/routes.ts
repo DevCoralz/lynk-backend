@@ -1,11 +1,23 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
+import {
+  avatarBodySchema,
+  channelAndPostParamSchema,
+  channelsQuerySchema,
+  channelPostsQuerySchema,
+  codeParamSchema,
+  commentsQuerySchema,
+  createChannelBodySchema,
+  createCommentBodySchema,
+  createPostBodySchema,
+  idParamSchema,
+  postAndCommentParamSchema,
+  reactBodySchema,
+  updateChannelBodySchema,
+} from './schemas.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { badRequest, conflict, forbidden, notFound } from '../../shared/lib/errors.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
-
-const idSchema = z.string().uuid();
 
 async function loadChannel(id: string) {
   const { rows } = await systemPool.query(
@@ -24,12 +36,7 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/channels', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const body = z.object({
-      name: z.string().trim().min(1).max(64),
-      username: z.string().trim().toLowerCase().min(3).max(32).optional(),
-      description: z.string().trim().max(512).optional(),
-      is_public: z.boolean().default(true),
-    }).parse(request.body);
+    const body = createChannelBodySchema.parse(request.body);
 
     const { rows } = await withUser(user_id, (client) =>
       client.query(
@@ -48,7 +55,7 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/channels', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const query = z.object({ q: z.string().trim().optional(), mine: z.coerce.boolean().optional() }).parse(request.query);
+    const query = channelsQuerySchema.parse(request.query);
     let sql = `SELECT c.*, (SELECT count(*)::int FROM channel_followers f WHERE f.channel_id = c.id) AS follower_count,
                EXISTS (SELECT 1 FROM channel_followers f WHERE f.channel_id = c.id AND f.user_id = $1) AS following
                FROM channels c WHERE (c.is_public = true OR EXISTS (SELECT 1 FROM channel_followers f WHERE f.channel_id = c.id AND f.user_id = $1))`;
@@ -62,7 +69,7 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/channels/:id', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: idSchema }).parse(request.params);
+    const params = idParamSchema.parse(request.params);
     const { rows } = await systemPool.query(
       `SELECT c.*, (SELECT count(*)::int FROM channel_followers f WHERE f.channel_id = c.id) AS follower_count,
               EXISTS (SELECT 1 FROM channel_followers f WHERE f.channel_id = c.id AND f.user_id = $2) AS following
@@ -76,12 +83,8 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
   app.patch('/channels/:id', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: idSchema }).parse(request.params);
-    const body = z.object({
-      name: z.string().trim().min(1).max(64).optional(),
-      description: z.string().trim().max(512).nullable().optional(),
-      is_public: z.boolean().optional(),
-    }).parse(request.body);
+    const params = idParamSchema.parse(request.params);
+    const body = updateChannelBodySchema.parse(request.body);
 
     const { rows: perm } = await systemPool.query(
       `SELECT f.role FROM channel_followers f JOIN channels c ON c.id = f.channel_id
@@ -108,7 +111,7 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete('/channels/:id', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: idSchema }).parse(request.params);
+    const params = idParamSchema.parse(request.params);
     const { rows } = await systemPool.query('SELECT owner_id FROM channels WHERE id = $1', [params.id]);
     if (!rows[0]) throw notFound('Channel not found');
     if (rows[0].owner_id !== user_id) throw forbidden();
@@ -120,7 +123,7 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/channels/:id/follow', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: idSchema }).parse(request.params);
+    const params = idParamSchema.parse(request.params);
     const { rows } = await systemPool.query('SELECT is_public FROM channels WHERE id = $1', [params.id]);
     if (!rows[0]) throw notFound('Channel not found');
     if (!rows[0].is_public) {
@@ -139,7 +142,7 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete('/channels/:id/follow', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: idSchema }).parse(request.params);
+    const params = idParamSchema.parse(request.params);
     const { rows } = await systemPool.query('SELECT id FROM channels WHERE id = $1', [params.id]);
     if (!rows[0]) throw notFound('Channel not found');
     await withUser(user_id, (client) =>
@@ -150,8 +153,8 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/channels/:id/posts', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: idSchema }).parse(request.params);
-    const query = z.object({ cursor: z.string().uuid().optional(), limit: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query);
+    const params = idParamSchema.parse(request.params);
+    const query = channelPostsQuerySchema.parse(request.query);
     const { rows: ch } = await systemPool.query('SELECT is_public FROM channels WHERE id = $1', [params.id]);
     if (!ch[0]) throw notFound('Channel not found');
     if (!ch[0].is_public) {
@@ -168,8 +171,8 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/channels/:id/posts', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: idSchema }).parse(request.params);
-    const body = z.object({ text: z.string().trim().max(5000).optional(), media_id: z.string().uuid().optional() }).parse(request.body);
+    const params = idParamSchema.parse(request.params);
+    const body = createPostBodySchema.parse(request.body);
     if (!body.text && !body.media_id) throw badRequest('text or media required');
 
     const { rows: exists } = await systemPool.query('SELECT id FROM channels WHERE id = $1', [params.id]);
@@ -190,8 +193,8 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/channels/posts/:id/react', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: z.string().uuid() }).parse(request.params);
-    const body = z.object({ emoji: z.string().min(1).max(8) }).parse(request.body);
+    const params = idParamSchema.parse(request.params);
+    const body = reactBodySchema.parse(request.body);
     const { rows: post } = await systemPool.query('SELECT channel_id FROM channel_posts WHERE id = $1', [params.id]);
     if (!post[0]) throw notFound('Post not found');
     const { rows: ch } = await systemPool.query('SELECT is_public FROM channels WHERE id = $1', [post[0].channel_id]);
@@ -213,8 +216,8 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
   // ---- avatar
   app.patch('/channels/:id/avatar', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: idSchema }).parse(request.params);
-    const body = z.object({ media_id: z.string().uuid() }).parse(request.body);
+    const params = idParamSchema.parse(request.params);
+    const body = avatarBodySchema.parse(request.body);
     const { rows: perm } = await systemPool.query('SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [params.id, user_id]);
     if (!perm[0] || !['owner','admin'].includes(perm[0].role)) throw forbidden();
     await systemPool.query('UPDATE channels SET avatar_media_id=$2, updated_at=now() WHERE id=$1', [params.id, body.media_id]);
@@ -224,7 +227,7 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
   // ---- invite link
   app.post('/channels/:id/invite-link', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: idSchema }).parse(request.params);
+    const params = idParamSchema.parse(request.params);
     const { rows: perm } = await systemPool.query('SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [params.id, user_id]);
     if (!perm[0] || !['owner','admin'].includes(perm[0].role)) throw forbidden();
     const code = Math.random().toString(36).slice(2, 10);
@@ -234,7 +237,7 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete('/channels/:id/invite-link', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: idSchema }).parse(request.params);
+    const params = idParamSchema.parse(request.params);
     const { rows: perm } = await systemPool.query('SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [params.id, user_id]);
     if (!perm[0] || !['owner','admin'].includes(perm[0].role)) throw forbidden();
     await systemPool.query('UPDATE channels SET invite_code=NULL, updated_at=now() WHERE id=$1', [params.id]);
@@ -242,7 +245,7 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/channels/join/:code', async (request, reply) => {
-    const params = z.object({ code: z.string() }).parse(request.params);
+    const params = codeParamSchema.parse(request.params);
     const { rows } = await systemPool.query('SELECT id, name, avatar_media_id, description, is_public FROM channels WHERE invite_code=$1', [params.code]);
     if (!rows[0]) throw notFound('Invite not found');
     return reply.send({ preview: rows[0] });
@@ -250,7 +253,7 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/channels/join/:code', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ code: z.string() }).parse(request.params);
+    const params = codeParamSchema.parse(request.params);
     const { rows } = await systemPool.query('SELECT id FROM channels WHERE invite_code=$1', [params.code]);
     if (!rows[0]) throw notFound('Invite not found');
     const cid = rows[0].id;
@@ -267,8 +270,8 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
   // ---- comments
   app.post('/channels/posts/:id/comments', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: z.string().uuid() }).parse(request.params);
-    const body = z.object({ text: z.string().trim().min(1).max(2000) }).parse(request.body);
+    const params = idParamSchema.parse(request.params);
+    const body = createCommentBodySchema.parse(request.body);
     const { rows: post } = await systemPool.query('SELECT channel_id FROM channel_posts WHERE id=$1', [params.id]);
     if (!post[0]) throw notFound('Post not found');
     const { rows: ch } = await systemPool.query('SELECT is_public, comments_enabled FROM channels WHERE id=$1', [post[0].channel_id]);
@@ -286,8 +289,8 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/channels/posts/:id/comments', async (request, reply) => {
-    const params = z.object({ id: z.string().uuid() }).parse(request.params);
-    const query = z.object({ cursor: z.string().uuid().optional(), limit: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query);
+    const params = idParamSchema.parse(request.params);
+    const query = channelPostsQuerySchema.parse(request.query);
     const { rows } = await systemPool.query(
       `SELECT * FROM channel_post_comments WHERE post_id=$1 AND deleted_at IS NULL ORDER BY created_at ASC LIMIT $2`,
       [params.id, query.limit],
@@ -297,7 +300,7 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete('/channels/posts/:id/comments/:comment_id', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: z.string().uuid(), comment_id: z.string().uuid() }).parse(request.params);
+    const params = postAndCommentParamSchema.parse(request.params);
     const { rows: c } = await systemPool.query('SELECT author_id, post_id FROM channel_post_comments WHERE id=$1', [params.comment_id]);
     if (!c[0]) throw notFound('Comment not found');
     // admin check
@@ -311,7 +314,7 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
   // ---- view count
   app.post('/channels/posts/:id/view', async (request, reply) => {
-    const params = z.object({ id: z.string().uuid() }).parse(request.params);
+    const params = idParamSchema.parse(request.params);
     await systemPool.query('UPDATE channel_posts SET view_count = view_count + 1 WHERE id=$1', [params.id]);
     return reply.status(204).send();
   });
@@ -319,7 +322,7 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
   // ---- analytics
   app.get('/channels/:id/analytics', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: idSchema }).parse(request.params);
+    const params = idParamSchema.parse(request.params);
     const { rows: perm } = await systemPool.query('SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [params.id, user_id]);
     if (!perm[0] || !['owner','admin'].includes(perm[0].role)) throw forbidden();
     const { rows: followers } = await systemPool.query('SELECT count(*)::int AS total FROM channel_followers WHERE channel_id=$1', [params.id]);
@@ -346,7 +349,7 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/channels/:id/analytics/posts/:post_id', async (request, reply) => {
     const { user_id } = currentUser(request);
-    const params = z.object({ id: idSchema, post_id: z.string().uuid() }).parse(request.params);
+    const params = channelAndPostParamSchema.parse(request.params);
     const { rows: perm } = await systemPool.query('SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [params.id, user_id]);
     if (!perm[0] || !['owner','admin'].includes(perm[0].role)) throw forbidden();
     const { rows: post } = await systemPool.query('SELECT view_count FROM channel_posts WHERE id=$1', [params.post_id]);
