@@ -23,6 +23,11 @@ const ALLOWED_MIME_EXACT = new Set([
   'text/plain',
   'application/json',
   'application/zip',
+  'application/gzip',
+  'application/x-gzip',
+  'application/x-7z-compressed',
+  'application/vnd.rar',
+  'application/x-rar-compressed',
   'application/octet-stream',
 ]);
 
@@ -38,6 +43,9 @@ export function sanitizeFileName(name: string): string {
 }
 
 export function sniffMime(data: Buffer): string | null {
+  if (!data || data.length === 0) return null;
+
+  // Images
   if (data.length >= 8 && data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) {
     return 'image/png';
   }
@@ -51,12 +59,90 @@ export function sniffMime(data: Buffer): string | null {
   if (data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') {
     return 'image/webp';
   }
+  if (data.length >= 2 && data[0] === 0x42 && data[1] === 0x4d) {
+    return 'image/bmp';
+  }
+  // TIFF: II*\0 or MM\0*
+  if (data.length >= 4 && ((data[0] === 0x49 && data[1] === 0x49 && data[2] === 0x2a && data[3] === 0x00) ||
+      (data[0] === 0x4d && data[1] === 0x4d && data[2] === 0x00 && data[3] === 0x2a))) {
+    return 'image/tiff';
+  }
+  if (data.length >= 4 && data[0] === 0x00 && data[1] === 0x00 && data[2] === 0x01 && data[3] === 0x00) {
+    return 'image/x-icon';
+  }
+
+  // ISO base media file format (ftyp box): MP4, MOV, HEIC, AVIF, M4A, 3GP
+  if (data.length >= 12 && data.toString('ascii', 4, 8) === 'ftyp') {
+    const brand = data.toString('ascii', 8, 12).toLowerCase();
+    if (brand === 'avif') return 'image/avif';
+    if (brand === 'heic' || brand === 'heix' || brand === 'hevc' || brand === 'hevx' ||
+        brand === 'mif1' || brand === 'msf1') return 'image/heic';
+    if (brand === 'qt  ' || brand.startsWith('qt')) return 'video/quicktime';
+    if (brand.startsWith('m4a') || brand === 'm4b ' || brand === 'm4p ') return 'audio/mp4';
+    if (brand.startsWith('3gp') || brand.startsWith('3g2')) return 'video/3gpp';
+    return 'video/mp4';
+  }
+
+  // Documents
   if (data.length >= 5 && data.toString('ascii', 0, 5) === '%PDF-') {
     return 'application/pdf';
   }
   if (data.length >= 4 && data[0] === 0x50 && data[1] === 0x4b) {
     return 'application/zip';
   }
+  // Gzip
+  if (data.length >= 2 && data[0] === 0x1f && data[1] === 0x8b) {
+    return 'application/gzip';
+  }
+  // 7z
+  if (data.length >= 6 &&
+      data[0] === 0x37 && data[1] === 0x7a && data[2] === 0xbc &&
+      data[3] === 0xaf && data[4] === 0x27 && data[5] === 0x1c) {
+    return 'application/x-7z-compressed';
+  }
+  // RAR
+  if (data.length >= 6 &&
+      data[0] === 0x52 && data[1] === 0x61 && data[2] === 0x72 &&
+      data[3] === 0x21 && data[4] === 0x1a && data[5] === 0x07) {
+    return 'application/vnd.rar';
+  }
+
+  // Audio / video containers
+  if (data.length >= 4 && data.toString('ascii', 0, 4) === 'OggS') {
+    return 'audio/ogg';
+  }
+  if (data.length >= 4 && data.toString('ascii', 0, 4) === 'fLaC') {
+    return 'audio/flac';
+  }
+  // RIFF containers: WEBP already handled; WAVE, AVI
+  if (data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF') {
+    const form = data.toString('ascii', 8, 12);
+    if (form === 'WAVE') return 'audio/wav';
+    if (form === 'AVI ') return 'video/x-msvideo';
+  }
+  // Matroska / WebM
+  if (data.length >= 4 && data[0] === 0x1a && data[1] === 0x45 && data[2] === 0xdf && data[3] === 0xa3) {
+    return 'video/webm';
+  }
+  // FLV
+  if (data.length >= 4 && data[0] === 0x46 && data[1] === 0x4c && data[2] === 0x56 && data[3] === 0x01) {
+    return 'video/x-flv';
+  }
+  // MPEG-TS: sync byte 0x47 repeated every 188 bytes
+  if (data.length >= 189 && data[0] === 0x47 && data[188] === 0x47) {
+    return 'video/mp2t';
+  }
+
+  // MP3 / AAC (ADTS) frames
+  if (data.length >= 3 && data[0] === 0x49 && data[1] === 0x44 && data[2] === 0x33) {
+    return 'audio/mpeg';
+  }
+  if (data.length >= 2 && data[0] === 0xff && ((data[1] ?? 0) & 0xe0) === 0xe0) {
+    // AAC ADTS sync word uses layer bits 00
+    if (((data[1] ?? 0) & 0x06) === 0x00) return 'audio/aac';
+    return 'audio/mpeg';
+  }
+
   return null;
 }
 

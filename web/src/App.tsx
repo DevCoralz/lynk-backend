@@ -3,6 +3,7 @@ import {
   currentUser,
   forgetSession,
   hasStoredSession,
+  logout,
   refreshSession,
   type Self,
 } from './api';
@@ -52,7 +53,9 @@ export default function App() {
 
   if (!user) return <AuthScreen onUser={setUser} />;
 
-  const signOut = () => {
+  const signOut = async () => {
+    // Revoke the server-side refresh token and clear the httpOnly cookie.
+    await logout();
     forgetSession();
     setUser(null);
   };
