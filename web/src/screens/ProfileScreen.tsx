@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Self } from '../api';
 import { Avatar } from '../Avatar';
-import { MoonIcon, SettingsIcon, SunIcon } from '../icons';
+import { LogOutIcon, MoonIcon, SunIcon } from '../icons';
 import { applyTheme, readTheme, type Theme } from '../theme';
 
 type Props = { user: Self; onSignOut(): void };
@@ -34,17 +34,8 @@ export function ProfileScreen({ user, onSignOut }: Props) {
           <span className={`toggle ${theme === 'light' ? 'on' : ''}`} aria-hidden />
         </div>
 
-        <div className="settings-row" role="button" tabIndex={0}>
-          <span className="settings-icon"><SettingsIcon /></span>
-          <span className="settings-body">
-            <div className="settings-title">Settings</div>
-            <div className="settings-sub">Account, privacy, notifications</div>
-          </span>
-          <span className="settings-trail">›</span>
-        </div>
-
         <div className="settings-row" onClick={onSignOut} role="button" tabIndex={0}>
-          <span className="settings-icon" style={{ color: 'var(--danger)' }}>↩</span>
+          <span className="settings-icon" style={{ color: 'var(--danger)' }}><LogOutIcon /></span>
           <span className="settings-body">
             <div className="settings-title" style={{ color: 'var(--danger)' }}>Log out</div>
             <div className="settings-sub">{user.email}</div>

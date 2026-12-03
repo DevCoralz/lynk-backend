@@ -1,10 +1,9 @@
+import type { ComponentType } from 'react';
 import { BotIcon, ChannelIcon, ProfileIcon, StatusIcon } from './icons';
 
 export type Tab = 'chats' | 'status' | 'channels' | 'bots' | 'profile';
 
 // Re-export icons under simple names via icons module is fine; define here to avoid churn.
-import type { ComponentType } from 'react';
-
 const ITEMS: { id: Tab; label: string; Icon: ComponentType<{ size?: number }> }[] = [
   { id: 'chats', label: 'Chats', Icon: ChatTabIcon },
   { id: 'status', label: 'Status', Icon: StatusIcon },

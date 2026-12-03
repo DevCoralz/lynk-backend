@@ -26,7 +26,7 @@ export function MainApp({ user, onSignOut }: Props) {
   return (
     <div className="main-shell">
       <DesktopRail active={tab} onChange={setTab} onOpenBotStudio={openBotStudio} />
-      <div className={`content-area ${tab !== 'chats' ? '' : ''} with-bottom-nav`}>
+      <div className="content-area with-bottom-nav">
         {tab === 'chats' ? (
           <ChatApp user={user} onSignOut={onSignOut} onOpenBotStudio={openBotStudio} />
         ) : null}
