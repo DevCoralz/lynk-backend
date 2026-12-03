@@ -188,8 +188,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       const body = loginSchema.parse(request.body);
 
       const { rows } = await systemPool.query(
-        `SELECT id, name, email, password_hash, email_verified, role,
-                profile_pic, bio, created_at, updated_at
+        `SELECT ${SELF_COLUMNS}, password_hash
          FROM users WHERE lower(email) = $1`,
         [body.email],
       );

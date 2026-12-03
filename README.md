@@ -6,6 +6,7 @@ Lynk is a chat product with one shared backend for Web, iOS and Android.
 
 ```
 backend/    Node.js + TypeScript API (Fastify, Postgres, Socket.IO)
+web/        React + Vite client, styled after Telegram
 ```
 
 Future Python services go next to `backend/` (for example `services/`) and share the
@@ -25,6 +26,32 @@ npm run dev                   # http://localhost:3000
 `lynk` (owner, runs migrations) and `lynk_app` (restricted, every user query runs
 under row level security).
 
+## Web client quick start
+
+```bash
+cd web
+npm ci
+npm run dev                    # http://localhost:3000
+```
+
+Vite proxies `/api` and `/socket.io` to `http://127.0.0.1:3001`; set `LYNK_API_URL`
+to point at another backend. The client covers sign in, email verification,
+profile setup, chat list, global user search, 1-to-1 conversations with
+real-time messages/typing/read markers and file attachments (images, video,
+audio and documents through the Telegram-backed media API).
+
+For a full local stack with a throw-away database and two seeded accounts:
+
+```bash
+cd backend
+npm run build && node scripts/demo-server.mjs
+```
+
+The demo API listens on `:3001` (override with `LYNK_DEMO_API_PORT`) and seeds
+`ava@lynk.app` and `ben@lynk.app`, both
+with the password `Password123!`. It sends no email, so verification codes for
+new sign-ups are printed in its log.
+
 ## Tests
 
 ```bash
@@ -35,7 +62,8 @@ npm test
 The suite boots its own throw-away Postgres (no local database needed), applies the
 migrations and drives the real Fastify app. `test/phase1.test.mjs` covers auth and
 profiles, `test/phase2.test.mjs` covers profile setup, discovery, conversations,
-messages and the Socket.IO path.
+messages and the Socket.IO path, `test/phase3.test.mjs` covers media and
+`test/bots.test.mjs` covers the bot platform.
 
 ## What is implemented
 
@@ -92,3 +120,59 @@ socket.on('message:new', (message) => {});
 
 A socket can only join conversations it participates in, and connections are
 rejected before profile setup is complete.
+
+## Bots
+
+Bots are shadow accounts: they have a handle, a profile and a chat like anyone
+else, so people find them in discovery and message them directly. A bot can only
+reply inside conversations it already belongs to, so it cannot message a stranger.
+
+### Owner API (`/api/v1/bots`, user token)
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/bots` | list your bots with pending updates |
+| POST | `/bots` | create a bot, returns the token once |
+| GET/PATCH | `/bots/:id` | details, rename, set webhook or commands |
+| POST | `/bots/:id/rotate-token` | rotate the token |
+| POST | `/bots/:id/clear-updates` | drop queued updates |
+| DELETE | `/bots/:id` | delete the bot and its messages |
+
+Bot handles use `a-z`, `0-9` and `_`, are 3-30 characters and end in `bot`.
+Only a SHA-256 hash of the token is stored, so copy the token when it is shown.
+
+### Bot API (`/api/v1/bot/<token>/<method>`)
+
+Every call answers `{ "ok": true, "result": ... }`; failures answer
+`{ "ok": false, "error_code": 400, "description": "..." }`. `GET` and `POST`
+both work, with parameters in JSON or the query string.
+
+| Method | Purpose |
+| --- | --- |
+| `getMe` | the bot's identity |
+| `getUpdates` | long polling: `offset`, `limit`, `timeout` (0-25s), `allowed_updates` |
+| `setWebhook`, `deleteWebhook`, `getWebhookInfo` | push updates instead of polling |
+| `sendMessage` | text plus an optional inline keyboard |
+| `editMessageText`, `deleteMessage` | edit or recall the bot's own messages |
+| `sendChatAction` | typing indicator |
+| `getChat` | the conversation behind a `chat_id` |
+| `answerCallbackQuery` | answer an inline button tap |
+| `setMyCommands`, `getMyCommands`, `deleteMyCommands` | command list |
+| `sendPhoto`, `sendVideo`, `sendAudio`, `sendDocument` | send uploaded media |
+| `getFile` | metadata for a media id |
+
+Media: `POST /bot/<token>/upload` (multipart field `file`) returns a
+`media_id`; `GET /bot/<token>/file/<media_id>` downloads bytes the bot can see.
+
+Inline keyboards look like Telegram's:
+
+```json
+{ "inline_keyboard": [[{ "text": "Help", "callback_data": "help" }]] }
+```
+
+A tap is queued for the bot as a `callback_query` update and the person gets an
+answer through `answerCallbackQuery` (`show_alert: true` makes it an alert).
+
+Webhooks are retried three times and carry
+`X-Lynk-Bot-Api-Secret-Token` when a secret is set. `chat_id` accepts a
+conversation id, a user id or `@username`.

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { withUser } from '../db/pool.js';
 import { badRequest, forbidden } from '../lib/errors.js';
 import { emitToConversation } from '../realtime/hub.js';
+import { enqueueMessageUpdate } from './bot-updates.js';
 
 export const messageTextSchema = z
   .string({ required_error: 'text is required' })
@@ -25,9 +26,10 @@ export type ChatMessage = {
   media_id: string | null;
   created_at: Date;
   deleted: boolean;
+  reply_markup: unknown;
 };
 
-type MessageRow = {
+export type MessageRow = {
   id: string;
   conversation_id: string;
   sender_id: string;
@@ -35,6 +37,7 @@ type MessageRow = {
   media_id: string | null;
   created_at: Date;
   deleted_at: Date | null;
+  reply_markup: unknown;
 };
 
 export function serializeMessage(row: MessageRow) {
@@ -46,10 +49,12 @@ export function serializeMessage(row: MessageRow) {
     media_id: row.media_id ?? null,
     created_at: row.created_at,
     deleted: Boolean(row.deleted_at),
+    reply_markup: row.reply_markup ?? null,
   };
 }
 
-const MESSAGE_COLUMNS = 'id, conversation_id, sender_id, text, media_id, created_at, deleted_at';
+const MESSAGE_COLUMNS =
+  'id, conversation_id, sender_id, text, media_id, created_at, deleted_at, reply_markup';
 
 /** 403 unless the user has a live (not hidden) participant row. */
 export async function assertParticipant(userId: string, conversationId: string) {
@@ -76,6 +81,7 @@ export async function sendMessage(
   conversationId: string,
   rawText: string,
   mediaId: string | null = null,
+  replyMarkup: unknown = null,
 ) {
   const text = sanitizeText(rawText);
   if (!text && !mediaId) {
@@ -94,10 +100,10 @@ export async function sendMessage(
 
   const row = await withUser(userId, async (client) => {
     const { rows } = await client.query(
-      `INSERT INTO messages (conversation_id, sender_id, text, media_id)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO messages (conversation_id, sender_id, text, media_id, reply_markup)
+       VALUES ($1, $2, $3, $4, $5)
        RETURNING ${MESSAGE_COLUMNS}`,
-      [conversationId, userId, text, mediaId],
+      [conversationId, userId, text, mediaId, replyMarkup ? JSON.stringify(replyMarkup) : null],
     );
     const message = rows[0];
     // The conversation list sorts on this, so keep it in the same transaction.
@@ -110,6 +116,10 @@ export async function sendMessage(
 
   const message = serializeMessage(row as MessageRow);
   emitToConversation(conversationId, 'message:new', message);
+
+  // A bot in this conversation gets the message as a Bot API update.
+  await enqueueMessageUpdate(conversationId, row as MessageRow, userId).catch(() => undefined);
+
   return message;
 }
 

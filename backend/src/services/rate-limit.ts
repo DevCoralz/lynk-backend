@@ -16,6 +16,12 @@ export const usernameCheckLimiter = createLimiter({ limit: 30, windowMs: 60_000 
 /** Media uploads: 10 per minute, at most one every 3 seconds. */
 export const uploadLimiter = createLimiter({ limit: 10, windowMs: 60_000, minIntervalMs: 3000 });
 
+/** Bot API calls: 120 per minute per bot. */
+export const botApiLimiter = createLimiter({ limit: 120, windowMs: 60_000 });
+
+/** Creating bots: 5 per hour per user. */
+export const botCreateLimiter = createLimiter({ limit: 5, windowMs: 3_600_000 });
+
 export function enforceLimit(check: (key: string) => boolean, key: string, message: string): void {
   if (!check(key)) {
     throw new HttpError(429, 'TOO_MANY_REQUESTS', message);

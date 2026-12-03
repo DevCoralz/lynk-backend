@@ -14,6 +14,7 @@ import {
   sendMessage,
   serializeMessage,
 } from '../services/chat.js';
+import { enqueueCallbackQuery } from '../services/bot-updates.js';
 import {
   conversationLimiter,
   enforceLimit,
@@ -33,7 +34,8 @@ const historySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(50),
 });
 
-const MESSAGE_COLUMNS = 'id, conversation_id, sender_id, text, media_id, created_at, deleted_at';
+const MESSAGE_COLUMNS =
+  'id, conversation_id, sender_id, text, media_id, created_at, deleted_at, reply_markup';
 
 export async function conversationRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authMiddleware);
@@ -133,7 +135,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
       `SELECT c.id, c.last_message_at,
               p.last_read_at, p.joined_at,
               o.user_id AS other_id,
-              ou.username, ou.name, ou.profile_pic, ou.last_seen_at,
+              ou.username, ou.name, ou.profile_pic, ou.is_bot, ou.last_seen_at,
               m.text AS last_text, m.created_at AS last_created_at,
               m.sender_id AS last_sender_id, m.deleted_at AS last_deleted_at,
               (
@@ -168,6 +170,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
             username: row.username,
             name: row.name,
             profile_pic: row.profile_pic,
+            is_bot: row.is_bot,
             last_seen_at: row.last_seen_at,
           },
           isOnline(row.other_id),
@@ -202,7 +205,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const { rows: participants } = await systemPool.query(
-      `SELECT u.id, u.username, u.name, u.profile_pic, u.last_seen_at,
+      `SELECT u.id, u.username, u.name, u.profile_pic, u.is_bot, u.last_seen_at,
               p.last_read_at, p.joined_at
        FROM conversation_participants p
        JOIN users u ON u.id = p.user_id
@@ -309,6 +312,48 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
     const readAt = await markConversationRead(user_id, params.conversation_id);
 
     return reply.send({ conversation_id: params.conversation_id, read_at: readAt });
+  });
+
+  // A tap on a bot's inline button becomes a callback_query update.
+  app.post('/messages/:message_id/callback', async (request, reply) => {
+    const { user_id } = currentUser(request);
+    const params = z.object({ message_id: messageIdSchema }).parse(request.params);
+    const body = z.object({ data: z.string().min(1).max(64) }).parse(request.body);
+
+    const { rows } = await systemPool.query(
+      `SELECT m.conversation_id, b.id AS bot_id
+       FROM messages m
+       JOIN bots b ON b.user_id = m.sender_id
+       WHERE m.id = $1 AND m.deleted_at IS NULL`,
+      [params.message_id],
+    );
+    const message = rows[0];
+    if (!message) {
+      throw badRequest('This message has no bot buttons');
+    }
+
+    await assertParticipant(user_id, message.conversation_id);
+
+    const { rows: people } = await systemPool.query(
+      'SELECT id, name, username, is_bot FROM users WHERE id = $1',
+      [user_id],
+    );
+    const person = people[0] as
+      | { id: string; name: string; username: string | null; is_bot: boolean }
+      | undefined;
+    if (!person) {
+      throw badRequest('This message has no bot buttons');
+    }
+
+    const callbackId = await enqueueCallbackQuery(
+      message.bot_id,
+      message.conversation_id,
+      params.message_id,
+      person,
+      body.data,
+    );
+
+    return reply.status(202).send({ callback_query_id: callbackId });
   });
 
   // Soft delete: the other side still sees "This message was deleted".

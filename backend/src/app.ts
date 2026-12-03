@@ -8,6 +8,8 @@ import { config } from './config.js';
 import { HttpError } from './lib/errors.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
+import { botApiRoutes } from './routes/bot-api.js';
+import { botRoutes } from './routes/bots.js';
 import { conversationRoutes } from './routes/conversations.js';
 import { mediaRoutes } from './routes/media.js';
 import { userRoutes } from './routes/users.js';
@@ -116,6 +118,8 @@ export async function buildApp(): Promise<FastifyInstance> {
       await api.register(userRoutes);
       await api.register(conversationRoutes);
       await api.register(mediaRoutes);
+      await api.register(botRoutes);
+      await api.register(botApiRoutes);
       await api.register(adminRoutes);
     },
     { prefix: '/api/v1' },
