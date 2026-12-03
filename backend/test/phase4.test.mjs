@@ -123,33 +123,16 @@ try {
   const listC2 = await call('GET', '/api/v1/status', { token: tC });
   check('C does not see except status', !listC2.json().statuses?.some(s => s.id === sid2));
 
-  // ---- channels privacy
+  // ---- channels (always public)
   console.log('\nchannels');
-  const ch = await call('POST', '/api/v1/channels', { token: tA, payload: { name: 'PrivateCh', is_public: false } });
-  checkStatus('create private channel', ch, 201);
-  const cid = ch.json().channel.id;
-  const getChC = await call('GET', `/api/v1/channels/${cid}`, { token: tC });
-  checkStatus('non-follower cannot read private channel', getChC, 403);
-  const postsC = await call('GET', `/api/v1/channels/${cid}/posts`, { token: tC });
-  checkStatus('non-follower cannot read posts', postsC, 403);
-
-  // A follows? owner already follower. B follow public? channel private; B cannot follow
-  const followB = await call('POST', `/api/v1/channels/${cid}/follow`, { token: tB });
-  checkStatus('non-owner cannot follow private channel', followB, 403);
-
-  // make public channel
-  const ch2 = await call('POST', '/api/v1/channels', { token: tA, payload: { name: 'PublicCh', is_public: true } });
-  checkStatus('create public channel', ch2, 201);
+  const ch2 = await call('POST', '/api/v1/channels', { token: tA, payload: { name: 'PublicCh' } });
+  checkStatus('create channel', ch2, 201);
   const cid2 = ch2.json().channel.id;
   const post = await call('POST', `/api/v1/channels/${cid2}/posts`, { token: tA, payload: { text: 'hello' } });
   checkStatus('owner posts', post, 201);
   const pid = post.json().post.id;
   const reactC2 = await call('POST', `/api/v1/channels/posts/${pid}/react`, { token: tC, payload: { emoji: '❤️' } });
-  checkStatus('follower-less user can react to public post', reactC2, 204);
-
-  // channel settings access
-  const chSetC = await call('GET', `/api/v1/channels/${cid}/settings`, { token: tC });
-  checkStatus('non-follower cannot read private channel settings', chSetC, 403);
+  checkStatus('user can react to public post', reactC2, 204);
 
   // ---- groups
   console.log('\ngroups');

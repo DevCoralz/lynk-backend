@@ -25,4 +25,6 @@ export const chatSettingsBodySchema = z.object({
 export const channelSettingsBodySchema = z.object({
   muted_until: z.string().datetime().nullable().optional(),
   comments_enabled: z.boolean().optional(),
+  reactions_enabled: z.boolean().optional(),
+  allowed_reactions: z.array(z.string().min(1).max(8)).optional(),
 });

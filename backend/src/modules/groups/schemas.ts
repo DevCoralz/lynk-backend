@@ -20,11 +20,13 @@ export const createGroupBodySchema = z.object({
   name: z.string().trim().min(1).max(64),
   description: z.string().trim().max(512).optional(),
   member_ids: z.array(z.string().uuid()).default([]),
+  is_public: z.boolean().default(false),
 });
 
 export const updateGroupBodySchema = z.object({
   name: z.string().trim().min(1).max(64).optional(),
   description: z.string().trim().max(512).nullable().optional(),
+  is_public: z.boolean().optional(),
 });
 
 export const addMemberBodySchema = z.object({
@@ -43,4 +45,6 @@ export const groupSettingsBodySchema = z.object({
   who_can_add: z.enum(['all', 'admins']).optional(),
   who_can_edit_info: z.enum(['all', 'admins']).optional(),
   slow_mode_seconds: z.number().int().min(0).max(86400).optional(),
+  reactions_enabled: z.boolean().optional(),
+  allowed_reactions: z.array(z.string().min(1).max(8)).optional(),
 });

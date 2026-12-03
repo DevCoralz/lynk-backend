@@ -132,7 +132,17 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
       if (!perm[0] || !['owner','admin'].includes(perm[0].role)) throw forbidden();
       await systemPool.query('UPDATE channels SET comments_enabled=$2, updated_at=now() WHERE id=$1', [params.id, body.comments_enabled]);
     }
-    if (body.muted_until === undefined && body.comments_enabled === undefined) throw badRequest('No fields');
+    if (body.reactions_enabled !== undefined) {
+      const { rows: perm } = await systemPool.query('SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [params.id, user_id]);
+      if (!perm[0] || !['owner','admin'].includes(perm[0].role)) throw forbidden();
+      await systemPool.query('UPDATE channels SET reactions_enabled=$2, updated_at=now() WHERE id=$1', [params.id, body.reactions_enabled]);
+    }
+    if (body.allowed_reactions !== undefined) {
+      const { rows: perm } = await systemPool.query('SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [params.id, user_id]);
+      if (!perm[0] || !['owner','admin'].includes(perm[0].role)) throw forbidden();
+      await systemPool.query('UPDATE channels SET allowed_reactions=$2, updated_at=now() WHERE id=$1', [params.id, body.allowed_reactions]);
+    }
+    if (body.muted_until === undefined && body.comments_enabled === undefined && body.reactions_enabled === undefined && body.allowed_reactions === undefined) throw badRequest('No fields');
     const { rows } = await systemPool.query('SELECT * FROM channel_settings WHERE user_id=$1 AND channel_id=$2', [user_id, params.id]);
     return reply.send({ settings: rows[0] ?? null });
   });

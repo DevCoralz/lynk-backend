@@ -16,6 +16,20 @@ export async function reactMessage(userId: string, messageId: string, emoji: str
       [msg.conversation_id, userId],
     );
     if (!p[0] && msg.sender_id !== userId) throw forbidden();
+
+    const { rows: c } = await systemPool.query(
+      `SELECT type FROM conversations WHERE id = $1`, [msg.conversation_id],
+    );
+    if (c[0]?.type === 'group') {
+      const { rows: gs } = await systemPool.query(
+        `SELECT reactions_enabled, allowed_reactions FROM group_settings WHERE conversation_id = $1`,
+        [msg.conversation_id],
+      );
+      const settings = gs[0] ?? { reactions_enabled: true, allowed_reactions: [] };
+      if (settings.reactions_enabled === false) throw forbidden('Reactions disabled');
+      const allowed = (settings.allowed_reactions as string[] | null) ?? [];
+      if (allowed.length && !allowed.includes(emoji)) throw badRequest('Reaction not allowed');
+    }
   }
   await withUser(userId, (client) =>
     client.query(

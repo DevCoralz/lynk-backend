@@ -40,8 +40,8 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
     const { rows } = await withUser(user_id, (client) =>
       client.query(
-        `INSERT INTO channels (owner_id, name, username, description, is_public) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-        [user_id, body.name, body.username ?? null, body.description ?? null, body.is_public],
+        `INSERT INTO channels (owner_id, name, username, description, is_public) VALUES ($1,$2,$3,$4,true) RETURNING *`,
+        [user_id, body.name, body.username ?? null, body.description ?? null],
       ),
     );
     await withUser(user_id, (client) =>
@@ -100,7 +100,6 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
     const sets: string[] = []; const vals: unknown[] = [];
     if (body.name !== undefined) { vals.push(body.name); sets.push(`name = $${vals.length}`); }
     if (body.description !== undefined) { vals.push(body.description); sets.push(`description = $${vals.length}`); }
-    if (body.is_public !== undefined) { vals.push(body.is_public); sets.push(`is_public = $${vals.length}`); }
     if (!sets.length) throw badRequest('No fields to update');
     vals.push(params.id);
     const { rows } = await withUser(user_id, (client) =>
@@ -197,12 +196,15 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
     const body = reactBodySchema.parse(request.body);
     const { rows: post } = await systemPool.query('SELECT channel_id FROM channel_posts WHERE id = $1', [params.id]);
     if (!post[0]) throw notFound('Post not found');
-    const { rows: ch } = await systemPool.query('SELECT is_public FROM channels WHERE id = $1', [post[0].channel_id]);
+    const { rows: ch } = await systemPool.query('SELECT is_public, reactions_enabled, allowed_reactions FROM channels WHERE id = $1', [post[0].channel_id]);
     if (!ch[0]) throw notFound('Channel not found');
     if (!ch[0].is_public) {
       const { rows: f } = await systemPool.query('SELECT 1 FROM channel_followers WHERE channel_id = $1 AND user_id = $2', [post[0].channel_id, user_id]);
       if (!f[0]) throw forbidden('You do not have access to this channel');
     }
+    if (ch[0].reactions_enabled === false) throw forbidden('Reactions disabled');
+    const allowed = (ch[0].allowed_reactions as string[] | null) ?? [];
+    if (allowed.length && !allowed.includes(body.emoji)) throw badRequest('Reaction not allowed');
     await withUser(user_id, (client) =>
       client.query(
         `INSERT INTO channel_reactions (post_id, user_id, emoji) VALUES ($1,$2,$3)

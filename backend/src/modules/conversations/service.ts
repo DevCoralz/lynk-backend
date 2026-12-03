@@ -114,6 +114,39 @@ export async function sendMessage(
 
   await assertParticipant(userId, conversationId);
 
+  // Group permission enforcement (who_can_send + slow mode).
+  const { rows: convRows } = await systemPool.query(
+    'SELECT type FROM conversations WHERE id = $1', [conversationId],
+  );
+  if (convRows[0]?.type === 'group') {
+    const { rows: gSettings } = await systemPool.query(
+      'SELECT who_can_send, slow_mode_seconds FROM group_settings WHERE conversation_id = $1',
+      [conversationId],
+    );
+    const gs = gSettings[0] ?? { who_can_send: 'all', slow_mode_seconds: 0 };
+    if (gs.who_can_send === 'admins') {
+      const { rows: roleRows } = await systemPool.query(
+        'SELECT role FROM conversation_participants WHERE conversation_id = $1 AND user_id = $2',
+        [conversationId, userId],
+      );
+      if (!roleRows[0] || !['owner', 'admin'].includes(roleRows[0].role)) {
+        throw new HttpError(403, ERROR_CODES.NOT_ALLOWED, 'Not allowed');
+      }
+    }
+    if ((gs.slow_mode_seconds ?? 0) > 0) {
+      const { rows: lastRows } = await systemPool.query(
+        'SELECT created_at FROM messages WHERE conversation_id = $1 AND sender_id = $2 ORDER BY created_at DESC LIMIT 1',
+        [conversationId, userId],
+      );
+      if (lastRows[0]) {
+        const elapsed = (Date.now() - new Date(lastRows[0].created_at).getTime()) / 1000;
+        if (elapsed < gs.slow_mode_seconds) {
+          throw new HttpError(429, ERROR_CODES.TOO_MANY_REQUESTS, 'Slow mode is active');
+        }
+      }
+    }
+  }
+
   // Determine the other participant (direct conversation) for block/privacy checks.
   const { rows: partRows } = await systemPool.query(
     'SELECT user_id FROM conversation_participants WHERE conversation_id = $1',

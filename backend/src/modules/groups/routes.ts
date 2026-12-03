@@ -48,8 +48,8 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
         );
       }
       await client.query(
-        `INSERT INTO groups (conversation_id, name, description, owner_id) VALUES ($1,$2,$3,$4)`,
-        [conversationId, body.name, body.description ?? null, user_id],
+        `INSERT INTO groups (conversation_id, name, description, owner_id, is_public) VALUES ($1,$2,$3,$4,$5)`,
+        [conversationId, body.name, body.description ?? null, user_id, body.is_public],
       );
       await client.query(
         `INSERT INTO group_settings (conversation_id) VALUES ($1) ON CONFLICT DO NOTHING`, [conversationId],
@@ -67,9 +67,9 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
   app.get('/groups/:conversation_id', async (request, reply) => {
     const { user_id } = currentUser(request);
     const params = conversationIdParamSchema.parse(request.params);
-    const { rows: g } = await systemPool.query('SELECT conversation_id FROM groups WHERE conversation_id=$1', [params.conversation_id]);
+    const { rows: g } = await systemPool.query('SELECT conversation_id, is_public FROM groups WHERE conversation_id=$1', [params.conversation_id]);
     if (!g[0]) throw notFound('Group not found');
-    await assertMember(user_id, params.conversation_id);
+    if (!g[0].is_public) await assertMember(user_id, params.conversation_id);
     const { rows } = await systemPool.query(
       `SELECT g.*, (SELECT count(*)::int FROM conversation_participants p WHERE p.conversation_id=g.conversation_id) AS member_count
        FROM groups g WHERE g.conversation_id=$1`, [params.conversation_id],
@@ -82,11 +82,19 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     const params = conversationIdParamSchema.parse(request.params);
     const { rows: g } = await systemPool.query('SELECT conversation_id FROM groups WHERE conversation_id=$1', [params.conversation_id]);
     if (!g[0]) throw notFound('Group not found');
-    await assertAdmin(user_id, params.conversation_id);
     const body = updateGroupBodySchema.parse(request.body);
+    const { rows: sRows } = await systemPool.query('SELECT who_can_edit_info FROM group_settings WHERE conversation_id=$1', [params.conversation_id]);
+    const whoCanEdit = sRows[0]?.who_can_edit_info ?? 'admins';
+    if (whoCanEdit === 'admins') await assertAdmin(user_id, params.conversation_id);
+    else await assertMember(user_id, params.conversation_id);
+    if (body.is_public !== undefined) {
+      const { rows: perm } = await systemPool.query('SELECT role FROM conversation_participants WHERE conversation_id=$1 AND user_id=$2', [params.conversation_id, user_id]);
+      if (!perm[0] || !['owner', 'admin'].includes(perm[0].role)) throw forbidden();
+    }
     const sets: string[] = []; const vals: unknown[] = [];
     if (body.name !== undefined) { vals.push(body.name); sets.push(`name=$${vals.length}`); }
     if (body.description !== undefined) { vals.push(body.description); sets.push(`description=$${vals.length}`); }
+    if (body.is_public !== undefined) { vals.push(body.is_public); sets.push(`is_public=$${vals.length}`); }
     if (!sets.length) throw badRequest('No fields');
     vals.push(params.conversation_id);
     const { rows } = await withUser(user_id, (client) =>
@@ -173,6 +181,8 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     if (body.who_can_add !== undefined) { vals.push(body.who_can_add); sets.push(`who_can_add=$${vals.length}`); }
     if (body.who_can_edit_info !== undefined) { vals.push(body.who_can_edit_info); sets.push(`who_can_edit_info=$${vals.length}`); }
     if (body.slow_mode_seconds !== undefined) { vals.push(body.slow_mode_seconds); sets.push(`slow_mode_seconds=$${vals.length}`); }
+    if (body.reactions_enabled !== undefined) { vals.push(body.reactions_enabled); sets.push(`reactions_enabled=$${vals.length}`); }
+    if (body.allowed_reactions !== undefined) { vals.push(body.allowed_reactions); sets.push(`allowed_reactions=$${vals.length}`); }
     if (!sets.length) throw badRequest('No fields');
     vals.push(params.conversation_id);
     const { rows } = await withUser(user_id, (client) =>
@@ -221,7 +231,10 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     const params = conversationIdParamSchema.parse(request.params);
     const { rows: g } = await systemPool.query('SELECT conversation_id FROM groups WHERE conversation_id=$1', [params.conversation_id]);
     if (!g[0]) throw notFound('Group not found');
-    await assertAdmin(user_id, params.conversation_id);
+    const { rows: sRows } = await systemPool.query('SELECT who_can_edit_info FROM group_settings WHERE conversation_id=$1', [params.conversation_id]);
+    const whoCanEdit = sRows[0]?.who_can_edit_info ?? 'admins';
+    if (whoCanEdit === 'admins') await assertAdmin(user_id, params.conversation_id);
+    else await assertMember(user_id, params.conversation_id);
     const body = avatarBodySchema.parse(request.body);
     await withUser(user_id, (client) =>
       client.query('UPDATE groups SET avatar_media_id=$2, updated_at=now() WHERE conversation_id=$1', [params.conversation_id, body.media_id]),
