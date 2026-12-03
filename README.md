@@ -301,3 +301,15 @@ Phase 4 — Status, channels, groups, settings:
 - User privacy settings (last seen, profile photo, status visibility, read receipts, group add)
 - Per-chat settings (mute, pin, archive, wallpaper)
 - Per-channel settings (mute)
+
+## Phase 5 - wallets, bot automation, view-once
+
+New endpoints under `/api/v1` (auth + completed profile setup unless noted):
+
+- Wallets: `POST /wallets`, `GET /wallets`, `GET /wallets/:id`, `GET /wallets/:id/transactions`, `POST /wallets/:id/deposit-address`, `POST /wallets/:id/send`, `POST /wallets/:id/estimate-fee`, `GET /wallets/:id/rate`, `POST /wallets/pin`, `POST /payments/attach`
+- Admin: `GET /admin/wallets/:user_id`, `POST /admin/wallets/:id/freeze` (admin role)
+- Internal: `POST /webhooks/chain/:chain`
+- Bot automation: `GET/POST /bots/:id/flows`, `PATCH/DELETE /bots/:id/flows/:flow_id`, `POST /bots/:id/flows/:flow_id/test`, `GET /bots/:id/flows/:flow_id/runs`, `GET/PATCH/DELETE /bots/:id/variables[/:key]`, `POST /bots/discover`, `POST /bots/:id/publish`
+- View-once: `GET /messages/:id/view-once`, `POST /messages/:id/forward` (rejects view-once), extended `POST /conversations/:id/messages` with `view_once`
+
+Migrations 011-013 add the supporting tables with row-level security.
