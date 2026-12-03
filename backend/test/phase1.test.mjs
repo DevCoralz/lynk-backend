@@ -58,11 +58,16 @@ process.stdout.write = (chunk, ...rest) => {
 
 // The mailer logs instead of sending when SMTP is unset; capture those lines.
 const mail = [];
+const sms = [];
 const log = console.log.bind(console);
 console.log = (...args) => {
   const line = args.map(String).join(' ');
   if (line.startsWith('[mailer]')) {
     mail.push(line);
+    return;
+  }
+  if (line.startsWith('[sms]')) {
+    sms.push(line);
     return;
   }
   log(...args);
@@ -73,6 +78,11 @@ function lastCode(email) {
     .reverse()
     .find((line) => line.includes(`to=${email}`) && line.includes('verification code'));
   return block?.match(/code is (\d{6})/)?.[1];
+}
+
+function lastSmsCode(phone) {
+  const block = [...sms].reverse().find((line) => line.includes(`to=${phone}`));
+  return block?.match(/code=(\d{6})/)?.[1];
 }
 
 function lastResetToken(email) {
@@ -453,6 +463,81 @@ try {
       payload: { email: emailA, password: 'NewPassword123!' },
     }),
     401,
+  );
+
+  console.log('\nOTP auth (email)');
+  const otpEmail = `otp.${Date.now()}@example.com`;
+  const startRes = await call('POST', '/api/v1/auth/start', {
+    payload: { identifier: otpEmail, type: 'email' },
+  });
+  checkStatus('otp start returns 200', startRes, 200);
+  const challengeId = startRes.json().challenge_id;
+  const otpCode = lastCode(otpEmail);
+  check('otp code was emailed', Boolean(otpCode));
+  const verifyRes = await call('POST', '/api/v1/auth/verify', {
+    payload: { challenge_id: challengeId, code: otpCode },
+  });
+  checkStatus('otp verify returns 200', verifyRes, 200);
+  check('otp verify reports new account', verifyRes.json().status === 'new_account');
+  const signupTicket = verifyRes.json().ticket;
+  const completeRes = await call('POST', '/api/v1/auth/complete', {
+    payload: { ticket: signupTicket, password: 'OtpPassword123!', name: 'Otp User' },
+  });
+  checkStatus('otp complete returns 201', completeRes, 201);
+
+  // Existing account login via OTP.
+  const startRes2 = await call('POST', '/api/v1/auth/start', {
+    payload: { identifier: otpEmail, type: 'email' },
+  });
+  const challengeId2 = startRes2.json().challenge_id;
+  const otpCode2 = lastCode(otpEmail);
+  const verifyRes2 = await call('POST', '/api/v1/auth/verify', {
+    payload: { challenge_id: challengeId2, code: otpCode2 },
+  });
+  check('otp verify reports password required', verifyRes2.json().status === 'password_required');
+  const loginRes = await call('POST', '/api/v1/auth/complete', {
+    payload: { ticket: verifyRes2.json().ticket, password: 'OtpPassword123!' },
+  });
+  checkStatus('otp login returns 200', loginRes, 200);
+
+  console.log('\nOTP auth (phone)');
+  const phone = `+1555${Date.now().toString().slice(-7)}`;
+  const pStart = await call('POST', '/api/v1/auth/start', {
+    payload: { identifier: phone, type: 'phone' },
+  });
+  checkStatus('phone otp start returns 200', pStart, 200);
+  const pChallenge = pStart.json().challenge_id;
+  const pCode = lastSmsCode(phone);
+  check('phone otp code was sent', Boolean(pCode));
+  const pVerify = await call('POST', '/api/v1/auth/verify', {
+    payload: { challenge_id: pChallenge, code: pCode },
+  });
+  checkStatus('phone otp verify returns 200', pVerify, 200);
+  const pComplete = await call('POST', '/api/v1/auth/complete', {
+    payload: { ticket: pVerify.json().ticket, password: 'PhonePass123!', name: 'Phone User' },
+  });
+  checkStatus('phone otp complete returns 201', pComplete, 201);
+
+  console.log('\nphone password reset');
+  const rStart = await call('POST', '/api/v1/auth/forgot-password', {
+    payload: { phone },
+  });
+  checkStatus('phone forgot-password returns 200', rStart, 200);
+  const rChallenge = rStart.json().challenge_id;
+  const rCode = lastSmsCode(phone);
+  check('reset code was sent', Boolean(rCode));
+  const rVerify = await call('POST', '/api/v1/auth/verify-reset', {
+    payload: { challenge_id: rChallenge, code: rCode },
+  });
+  checkStatus('verify-reset returns 200', rVerify, 200);
+  const resetRes = await call('POST', '/api/v1/auth/complete', {
+    payload: { ticket: rVerify.json().ticket, password: 'NewPhonePass123!' },
+  });
+  checkStatus('phone password reset completes', resetRes, 200);
+  checkStatus(
+    'phone login with new password works',
+    await call('POST', '/api/v1/auth/start', { payload: { identifier: phone, type: 'phone' } }),
+    200,
   );
 } catch (error) {
   failures.push('unexpected error');

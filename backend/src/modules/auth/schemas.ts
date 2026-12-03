@@ -29,9 +29,12 @@ export const logoutSchema = z.object({
   refreshToken: z.string().min(10).optional(),
 });
 
-export const forgotPasswordSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(320),
-});
+export const forgotPasswordSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().email('Enter a valid email address').max(320).optional(),
+    phone: z.string().trim().max(32).optional(),
+  })
+  .refine((v) => Boolean(v.email || v.phone), 'email or phone is required');
 
 export const resetPasswordSchema = z.object({
   token: z.string().min(10, 'token is required'),

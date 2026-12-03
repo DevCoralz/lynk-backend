@@ -335,6 +335,23 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     async (request, reply) => {
       const body = forgotPasswordSchema.parse(request.body);
 
+      if (body.phone) {
+        const { code, hash } = createVerificationCode();
+        const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+        const { rows } = await systemPool.query(
+          `INSERT INTO auth_challenges (identifier_type, identifier, code, expires_at)
+           VALUES ('phone', $1, $2, $3) RETURNING id`,
+          [body.phone, hash, expiresAt],
+        );
+        // Dev-only SMS delivery.
+        if (config.isProduction) {
+          // Still respond generically; delivery must be configured.
+        } else {
+          console.log(`[sms] to=${body.phone} code=${code}`);
+        }
+        return reply.send({ challenge_id: rows[0].id, expires_in: 15 * 60 });
+      }
+
       const { rows } = await systemPool.query(
         'SELECT id FROM users WHERE lower(email) = $1',
         [body.email],
@@ -356,7 +373,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
           );
         });
 
-        await sendPasswordReset(body.email, token);
+        await sendPasswordReset(body.email!, token);
       }
 
       // Always the same answer: never reveal whether an email is registered.
@@ -460,12 +477,12 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
       const { rows } = await systemPool.query(
         'SELECT id, email_verified FROM users WHERE lower(email) = $1',
-        [body.email],
+        [body.email!],
       );
       const user = rows[0];
 
       if (user && !user.email_verified) {
-        await sendNewVerificationCode(user.id, body.email);
+        await sendNewVerificationCode(user.id, body.email!);
       }
 
       return reply.send({});
@@ -616,6 +633,49 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
+  // -------------------------------------------------------- OTP verify (reset)
+  app.post(
+    '/auth/verify-reset',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const body = z
+        .object({
+          challenge_id: z.string().uuid(),
+          code: z.string().length(6),
+        })
+        .parse(request.body);
+
+      const { rows } = await systemPool.query(
+        `SELECT id, identifier_type, identifier, code, expires_at, is_used
+         FROM auth_challenges WHERE id = $1`,
+        [body.challenge_id],
+      );
+      const challenge = rows[0];
+      if (!challenge || challenge.is_used) throw unauthorized('Invalid or expired code');
+      if (new Date(challenge.expires_at).getTime() <= Date.now()) throw unauthorized('Invalid or expired code');
+      if (sha256(body.code) !== challenge.code) throw unauthorized('Invalid or expired code');
+
+      await systemPool.query('UPDATE auth_challenges SET is_used = true WHERE id = $1', [body.challenge_id]);
+
+      const type = challenge.identifier_type as 'email' | 'phone';
+      const identifier = challenge.identifier as string;
+      const userQuery =
+        type === 'email'
+          ? 'SELECT id FROM users WHERE lower(email) = $1'
+          : 'SELECT id FROM users WHERE phone = $1';
+      const { rows: userRows } = await systemPool.query(userQuery, [identifier]);
+      const user = userRows[0];
+      if (!user) throw unauthorized('Invalid or expired code');
+
+      const { rows: ticketRows } = await systemPool.query(
+        `INSERT INTO auth_tickets (identifier_type, identifier, user_id, purpose, expires_at)
+         VALUES ($1, $2, $3, 'reset', $4) RETURNING id`,
+        [type, identifier, user.id, new Date(Date.now() + 10 * 60 * 1000)],
+      );
+      return reply.send({ status: 'reset', ticket: ticketRows[0].id });
+    },
+  );
+
   // -------------------------------------------------------- OTP complete
   app.post(
     '/auth/complete',
@@ -701,6 +761,42 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       );
       const user = userRows[0];
       if (!user) throw unauthorized('Account no longer exists');
+
+      if (ticket.purpose === 'reset') {
+        if (!body.password) throw badRequest('Password is required');
+        const hash = await hashPassword(body.password);
+        await withUser(user.id, async (client) => {
+          await client.query(
+            'UPDATE users SET password_hash = $1, failed_login_attempts = 0, locked_until = NULL, updated_at = now() WHERE id = $2',
+            [hash, user.id],
+          );
+          await client.query(
+            'UPDATE refresh_tokens SET is_revoked = true WHERE user_id = $1 AND is_revoked = false',
+            [user.id],
+          );
+        });
+        await systemPool.query('UPDATE auth_tickets SET is_used = true WHERE id = $1', [body.ticket]);
+
+        const tokens = await issueSession(
+          {
+            id: user.id,
+            email: user.email ?? '',
+            role: user.role as Role,
+            email_verified: user.email_verified ?? true,
+          },
+          'web',
+        );
+        setRefreshCookie(reply, tokens.refreshToken, tokens.refreshTokenExpiresAt);
+        const { rows: selfRows } = await systemPool.query(
+          `SELECT ${SELF_COLUMNS} FROM users WHERE id = $1`,
+          [user.id],
+        );
+        return reply.send({
+          user: serializeSelf(selfRows[0]),
+          tokens,
+          requiresEmailVerification: !user.email_verified,
+        });
+      }
 
       if (user.password_hash) {
         if (!body.password) {
