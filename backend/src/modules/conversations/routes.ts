@@ -18,6 +18,7 @@ import { CHAT_USER_COLUMNS, serializeChatUser } from '../../shared/lib/user.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
 import { isOnline } from '../../shared/realtime/presence.js';
+import { isBlockedEither } from '../../shared/visibility.js';
 import {
   assertParticipant,
   markConversationRead,
@@ -62,6 +63,10 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
     }
     if (!other.profile_setup_completed) {
       throw badRequest('That user has not finished setting up their profile');
+    }
+
+    if (await isBlockedEither(user_id, body.other_user_id)) {
+      throw new HttpError(403, ERROR_CODES.NOT_ALLOWED, 'Not allowed');
     }
 
     // One lock per user pair: a double tap cannot create two threads.

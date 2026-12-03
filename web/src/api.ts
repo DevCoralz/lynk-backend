@@ -57,6 +57,7 @@ export type PublicUser = {
   isBot: boolean;
   lastSeenAt: string | null;
   isOnline: boolean;
+  blocked?: boolean;
 };
 
 export type ChatUser = {

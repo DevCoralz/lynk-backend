@@ -227,7 +227,13 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
     const pattern = `%${escapeLike(query.q)}%`;
 
     const { rows } = await systemPool.query(
-      `SELECT ${SEARCH_COLUMNS} FROM users
+      `SELECT ${SEARCH_COLUMNS},
+              EXISTS (
+                SELECT 1 FROM blocks b
+                WHERE (b.blocker_id = $1 AND b.blocked_id = users.id)
+                   OR (b.blocker_id = users.id AND b.blocked_id = $1)
+              ) AS blocked
+       FROM users
        WHERE id <> $1
          AND profile_setup_completed = true
          AND (username ILIKE $2 OR lower(email) = lower($3))
@@ -238,7 +244,7 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
 
     return reply.send({
       query: query.q,
-      results: rows.map((row) => serializePublic(row)),
+      results: rows.map((row) => ({ ...serializePublic(row), blocked: Boolean(row.blocked) })),
     });
   });
 

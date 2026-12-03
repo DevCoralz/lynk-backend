@@ -117,7 +117,8 @@ export async function canMessage(
   setting: PrivacySetting,
 ): Promise<boolean> {
   if (viewer === target) return true;
-  // Privacy setting only (blocking handled by caller via isBlockedEither).
+  const blocked = await isBlockedEither(viewer, target);
+  if (blocked) return false;
   const contact = await contactCheck(target, viewer);
   switch (setting) {
     case 'everyone':

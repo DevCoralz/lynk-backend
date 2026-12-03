@@ -28,6 +28,11 @@ export async function contactsRoutes(app: FastifyInstance): Promise<void> {
     const { user_id } = currentUser(request);
     const body = userIdBodySchema.parse(request.body);
     if (body.user_id === user_id) throw badRequest('Cannot add yourself');
+    const { rowCount: exists } = await systemPool.query(
+      'SELECT 1 FROM users WHERE id = $1 AND profile_setup_completed = true',
+      [body.user_id],
+    );
+    if (!exists) throw notFound('User not found');
     await withUser(user_id, (client) =>
       client.query(
         'INSERT INTO contacts (owner_id, contact_user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING',
@@ -63,6 +68,11 @@ export async function contactsRoutes(app: FastifyInstance): Promise<void> {
     const { user_id } = currentUser(request);
     const body = userIdBodySchema.parse(request.body);
     if (body.user_id === user_id) throw badRequest('Cannot block yourself');
+    const { rowCount: exists } = await systemPool.query(
+      'SELECT 1 FROM users WHERE id = $1 AND profile_setup_completed = true',
+      [body.user_id],
+    );
+    if (!exists) throw notFound('User not found');
     await withUser(user_id, (client) =>
       client.query(
         'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2) ON CONFLICT DO NOTHING',
