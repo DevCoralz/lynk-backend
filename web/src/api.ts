@@ -109,10 +109,7 @@ export type MessagePage = {
   has_more: boolean;
 };
 
-const REFRESH_KEY = 'lynk.refresh';
-
 let accessToken: string | null = null;
-let refreshToken: string | null = localStorage.getItem(REFRESH_KEY);
 let refreshing: Promise<boolean> | null = null;
 
 export function getAccessToken(): string | null {
@@ -120,28 +117,23 @@ export function getAccessToken(): string | null {
 }
 
 export function getRefreshToken(): string | null {
-  return refreshToken;
+  return null;
 }
 
 export function storeTokens(tokens: Tokens): void {
   accessToken = tokens.accessToken;
-  refreshToken = tokens.refreshToken;
-  localStorage.setItem(REFRESH_KEY, tokens.refreshToken);
 }
 
 export function forgetSession(): void {
   accessToken = null;
-  refreshToken = null;
-  localStorage.removeItem(REFRESH_KEY);
 }
 
 export function hasStoredSession(): boolean {
-  return Boolean(refreshToken);
+  return true;
 }
 
 /** Rotates the refresh token once; concurrent 401s share the same attempt. */
 export async function refreshSession(): Promise<boolean> {
-  if (!refreshToken) return false;
   if (refreshing) return refreshing;
 
   refreshing = (async () => {
@@ -149,7 +141,8 @@ export async function refreshSession(): Promise<boolean> {
       const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ refreshToken, deviceInfo: 'web' }),
+        credentials: 'include',
+        body: JSON.stringify({ deviceInfo: 'web' }),
       });
       if (!response.ok) {
         forgetSession();
@@ -190,6 +183,7 @@ async function perform(path: string, options: RequestOptions, token: string | nu
     method: options.method ?? 'GET',
     headers,
     body,
+    credentials: 'include',
   });
 
   // One retry after refreshing; 401 means the request never ran.
@@ -275,15 +269,11 @@ export async function currentUser(): Promise<Self> {
 }
 
 export async function logout(): Promise<void> {
-  const token = refreshToken;
   try {
-    if (token) {
-      await request('/api/v1/auth/logout', {
-        method: 'POST',
-        body: { refreshToken: token },
-        auth: false,
-      });
-    }
+    await request('/api/v1/auth/logout', {
+      method: 'POST',
+      auth: false,
+    });
   } catch {
     // The local session is dropped either way.
   } finally {

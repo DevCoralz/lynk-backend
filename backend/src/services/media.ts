@@ -37,6 +37,29 @@ export function sanitizeFileName(name: string): string {
   return name.replace(/[\r\n"\\]/g, '_').replace(/[^\x20-\x7e]/g, '_');
 }
 
+export function sniffMime(data: Buffer): string | null {
+  if (data.length >= 8 && data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) {
+    return 'image/png';
+  }
+  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (data.length >= 6) {
+    const head = data.toString('ascii', 0, 6);
+    if (head === 'GIF87a' || head === 'GIF89a') return 'image/gif';
+  }
+  if (data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') {
+    return 'image/webp';
+  }
+  if (data.length >= 5 && data.toString('ascii', 0, 5) === '%PDF-') {
+    return 'application/pdf';
+  }
+  if (data.length >= 4 && data[0] === 0x50 && data[1] === 0x4b) {
+    return 'application/zip';
+  }
+  return null;
+}
+
 export function isAllowedMime(mime: string): boolean {
   // SVG can carry script; never accept it as an image.
   if (mime === 'image/svg+xml') return false;
@@ -53,6 +76,11 @@ export async function uploadMedia(
 ): Promise<MediaRow> {
   if (!data.length) throw badRequest('File is empty');
   if (data.length > config.mediaMaxBytes) throw badRequest('File exceeds size limit');
+
+  const sniffed = sniffMime(data);
+  if (sniffed && sniffed !== mimeType) {
+    throw badRequest('File content does not match declared type');
+  }
 
   const telegramMessageId = await uploadToChannel(data, fileName, mimeType);
 

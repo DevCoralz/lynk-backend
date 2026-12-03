@@ -38,13 +38,43 @@ const loginSchema = z.object({
 });
 
 const refreshSchema = z.object({
-  refreshToken: z.string().min(10, 'refreshToken is required'),
+  refreshToken: z.string().min(10).optional(),
   deviceInfo: deviceInfoSchema.optional(),
 });
 
 const logoutSchema = z.object({
-  refreshToken: z.string().min(10, 'refreshToken is required'),
+  refreshToken: z.string().min(10).optional(),
 });
+
+function readCookie(request: { headers: { cookie?: string } }, name: string): string | null {
+  const header = request.headers.cookie;
+  if (!header) return null;
+  const match = header.match(new RegExp('(?:^|;\\s*)' + name + '=([^;]+)'));
+  if (!match || !match[1]) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
+function setRefreshCookie(reply: { header: (k: string, v: string) => unknown }, token: string, expiresAt: string) {
+  const secure = process.env.NODE_ENV === 'production';
+  const maxAge = Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000));
+  const parts = [
+    `lynk_refresh=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${maxAge}`,
+  ];
+  if (secure) parts.push('Secure');
+  reply.header('Set-Cookie', parts.join('; '));
+}
+
+function clearRefreshCookie(reply: { header: (k: string, v: string) => unknown }) {
+  reply.header('Set-Cookie', 'lynk_refresh=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+}
 
 const forgotPasswordSchema = z.object({
   email: z.string().trim().toLowerCase().email('Enter a valid email address').max(320),
@@ -162,6 +192,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
       const user = { id: userId, email: body.email, role: 'user' as Role, email_verified: false };
       const tokens = await issueSession(user, body.deviceInfo ?? 'web');
+      setRefreshCookie(reply, tokens.refreshToken, tokens.refreshTokenExpiresAt);
 
       return reply.status(201).send({
         user: {
@@ -208,6 +239,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         },
         body.deviceInfo ?? 'web',
       );
+      setRefreshCookie(reply, tokens.refreshToken, tokens.refreshTokenExpiresAt);
 
       return reply.send({
         user: serializeSelf(row),
@@ -222,8 +254,10 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     '/auth/refresh',
     { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
     async (request, reply) => {
-      const body = refreshSchema.parse(request.body);
-      const tokenHash = sha256(body.refreshToken);
+      const body = refreshSchema.parse(request.body ?? {});
+      const refreshToken = body.refreshToken ?? readCookie(request, 'lynk_refresh');
+      if (!refreshToken) throw unauthorized('Invalid refresh token');
+      const tokenHash = sha256(refreshToken);
 
       const { rows } = await systemPool.query(
         `SELECT rt.id, rt.user_id, rt.is_revoked, rt.expires_at,
@@ -270,19 +304,23 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         body.deviceInfo ?? 'web',
       );
 
+      setRefreshCookie(reply, tokens.refreshToken, tokens.refreshTokenExpiresAt);
       return reply.send({ tokens });
     },
   );
 
   // --------------------------------------------------------------- logout
   app.post('/auth/logout', async (request, reply) => {
-    const body = logoutSchema.parse(request.body);
+    const body = logoutSchema.parse(request.body ?? {});
+    const refreshToken = body.refreshToken ?? readCookie(request, 'lynk_refresh');
 
-    // Idempotent: logging out twice, or with an unknown token, still succeeds.
-    await systemPool.query(
-      'UPDATE refresh_tokens SET is_revoked = true WHERE token_hash = $1',
-      [sha256(body.refreshToken)],
-    );
+    if (refreshToken) {
+      await systemPool.query(
+        'UPDATE refresh_tokens SET is_revoked = true WHERE token_hash = $1',
+        [sha256(refreshToken)],
+      );
+    }
+    clearRefreshCookie(reply);
 
     return reply.status(204).send();
   });
