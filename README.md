@@ -194,3 +194,110 @@ New endpoints under `/api/v1` (all require auth + completed profile setup):
   `GET/PATCH /channels/:id/settings`
 
 Migrations 007-010 add the supporting tables with row-level security.
+
+## Complete API surface (all phases)
+
+All endpoints are under `/api/v1` and require `Authorization: Bearer <access_token>`
+unless noted. Mutations are JSON unless stated.
+
+### Auth (public unless noted)
+- `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`
+- `POST /auth/verify-email`, `POST /auth/resend-verification`
+- `POST /auth/forgot-password`, `POST /auth/reset-password`
+- `GET /auth/me` (auth)
+
+### Users
+- `GET/PATCH/DELETE /users/me`
+- `PATCH /users/me/setup`
+- `POST /users/me/check-username`, `POST /users/me/change-username`
+- `GET /users/search?q=`, `GET /users/username/:username`, `GET /users/:id`
+
+### Conversations & messages
+- `POST/GET /conversations`
+- `GET/DELETE /conversations/:id`
+- `POST /conversations/:id/messages`, `GET /conversations/:id/messages`
+- `PATCH /conversations/:id/read`
+- `POST /messages/:id/callback`
+- `DELETE /messages/:id`
+
+### Media
+- `POST /media/upload` (multipart)
+- `GET /media/:media_id`, `DELETE /media/:media_id`
+
+### Status
+- `POST /status`, `GET /status`, `GET /status/me`
+- `GET /status/:id`, `POST /status/:id/view`, `POST /status/:id/react`
+- `DELETE /status/:id`
+
+### Channels
+- `POST /channels`, `GET /channels`, `GET /channels/:id`
+- `PATCH /channels/:id`, `DELETE /channels/:id`
+- `POST/DELETE /channels/:id/follow`
+- `GET /channels/:id/posts`, `POST /channels/:id/posts`
+- `POST /channels/posts/:id/react`
+
+### Groups
+- `POST /groups`
+- `GET/PATCH /groups/:conversation_id`
+- `POST /groups/:conversation_id/members`
+- `DELETE/PATCH /groups/:conversation_id/members/:user_id`
+- `GET/PATCH /groups/:conversation_id/settings`
+
+### Settings
+- `GET/PATCH /settings` (user privacy)
+- `GET/PATCH /chats/:conversation_id/settings`
+- `GET/PATCH /channels/:id/settings`
+
+### Bots (owner API)
+- `GET /bots`, `POST /bots`
+- `GET/PATCH /bots/:id`
+- `POST /bots/:id/rotate-token`
+- `POST /bots/:id/clear-updates`
+- `DELETE /bots/:id`
+
+### Bot API (`/api/v1/bot/<token>/<method>`)
+- `getMe`, `getUpdates`, `setWebhook`, `deleteWebhook`, `getWebhookInfo`
+- `sendMessage`, `editMessageText`, `deleteMessage`, `sendChatAction`, `getChat`
+- `answerCallbackQuery`, `setMyCommands`, `getMyCommands`, `deleteMyCommands`
+- `sendPhoto`, `sendVideo`, `sendAudio`, `sendDocument`, `getFile`
+- `POST /bot/:token/upload`, `GET /bot/:token/file/:media_id`
+
+### Admin
+- `GET /admin/users`
+
+## Feature summary (Phase 1 → now)
+
+Phase 1 — Accounts:
+- Email registration, 6-digit email verification, login, logout
+- Rotating refresh tokens with reuse detection, password reset
+- JWT access tokens, role guards, per-IP rate limits
+- Own-profile read/update/delete, public profile by id
+- Row level security for all user-owned tables
+
+Phase 2 — Text chat:
+- Profile setup (username, name, date of birth, bio, profile picture URL), age floor 13
+- Username rules, live availability check, one change per 30 days
+- User discovery by username and exact email
+- 1-to-1 conversations (never duplicated), per-user hide/leave
+- Text messages (max 5,000 chars, HTML stripped), keyset pagination
+- Read markers, unread counts, soft delete
+- Real-time delivery over Socket.IO: message:new, message:read, typing, user:online/offline
+
+Phase 3 — Media:
+- Telegram-backed media upload/download/delete (images, video, audio, documents)
+- Media attached to messages and bot messages
+
+Bots:
+- Bot platform with shadow accounts, tokens, webhooks, long polling
+- Inline keyboards and callback queries
+- Bot media upload/download
+- Per-bot commands
+
+Phase 4 — Status, channels, groups, settings:
+- Ephemeral status updates (text/image/video/voice) with audience control
+- Status views and reactions; audience-filtered listing
+- Public/private broadcast channels with follow/unfollow, posts, reactions
+- Groups attached to conversations with roles and admin controls
+- User privacy settings (last seen, profile photo, status visibility, read receipts, group add)
+- Per-chat settings (mute, pin, archive, wallpaper)
+- Per-channel settings (mute)
