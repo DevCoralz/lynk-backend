@@ -12,11 +12,13 @@
     "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "db:migrate": "node dist/db/migrate.js",
-    "test": "npm run build && node test/phase1.test.mjs && node test/phase2.test.mjs"
+    "test": "npm run build && node test/phase1.test.mjs && node test/phase2.test.mjs && node test/phase3.test.mjs",
+    "test:telegram": "npm run build && node test/telegram-api.test.mjs"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.0",
+    "@fastify/multipart": "^10.1.9",
     "@fastify/rate-limit": "^11.3.0",
     "bcryptjs": "^3.0.3",
     "fastify": "^5.2.1",
@@ -24,14 +26,15 @@
     "nodemailer": "^10.6.3",
     "pg": "^8.23.1",
     "socket.io": "^4.8.1",
+    "telegram": "^2.26.22",
     "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/node": "^22.10.5",
-    "embedded-postgres": "19.0.0-beta.20",
-    "socket.io-client": "^4.8.1",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
+    "embedded-postgres": "19.0.0-beta.20",
+    "socket.io-client": "^4.8.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3"
   }

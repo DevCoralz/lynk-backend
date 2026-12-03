@@ -24,13 +24,16 @@ const conversationIdSchema = z.string().uuid('Not a valid conversation id');
 const messageIdSchema = z.string().uuid('Not a valid message id');
 
 const createSchema = z.object({ other_user_id: z.string().uuid('other_user_id must be a user id') });
-const messageSchema = z.object({ text: messageTextSchema });
+const messageSchema = z.object({
+  text: messageTextSchema.optional().default(''),
+  media_id: z.string().uuid('Invalid media id').optional(),
+});
 const historySchema = z.object({
   cursor: z.string().uuid('cursor must be a message id').optional(),
   limit: z.coerce.number().int().min(1).max(50).default(50),
 });
 
-const MESSAGE_COLUMNS = 'id, conversation_id, sender_id, text, created_at, deleted_at';
+const MESSAGE_COLUMNS = 'id, conversation_id, sender_id, text, media_id, created_at, deleted_at';
 
 export async function conversationRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authMiddleware);
@@ -248,12 +251,13 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
     const { user_id } = currentUser(request);
     const params = z.object({ conversation_id: conversationIdSchema }).parse(request.params);
     const body = messageSchema.parse(request.body);
-    // Reject bad text before spending the user's quota.
-    if (!sanitizeText(body.text)) {
-      throw badRequest('Message text cannot be empty');
+    const text = body.text ?? '';
+    // Reject empty messages before spending the user's quota.
+    if (!sanitizeText(text) && !body.media_id) {
+      throw badRequest('Message text or media is required');
     }
     enforceLimit(messageLimiter, user_id, 'You are sending messages too quickly');
-    const message = await sendMessage(user_id, params.conversation_id, body.text);
+    const message = await sendMessage(user_id, params.conversation_id, text, body.media_id ?? null);
 
     return reply.status(201).send({ message });
   });

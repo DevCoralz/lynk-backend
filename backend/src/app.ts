@@ -3,11 +3,13 @@ import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
+import multipart from '@fastify/multipart';
 import { config } from './config.js';
 import { HttpError } from './lib/errors.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { conversationRoutes } from './routes/conversations.js';
+import { mediaRoutes } from './routes/media.js';
 import { userRoutes } from './routes/users.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
@@ -85,7 +87,9 @@ export async function buildApp(): Promise<FastifyInstance> {
       });
     }
 
-    request.log.error(error);
+    // Keep the stack in the log so a 500 can be traced from the output.
+    const failure = error as Error;
+    request.log.error({ err: { message: failure.message, stack: failure.stack } }, 'unhandled request error');
     return reply.status(500).send({
       error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. Please try again.' },
     });
@@ -104,11 +108,14 @@ export async function buildApp(): Promise<FastifyInstance> {
     uptime: Math.round(process.uptime()),
   }));
 
+  await app.register(multipart, { limits: { fileSize: config.mediaMaxBytes } });
+
   await app.register(
     async (api) => {
       await api.register(authRoutes);
       await api.register(userRoutes);
       await api.register(conversationRoutes);
+      await api.register(mediaRoutes);
       await api.register(adminRoutes);
     },
     { prefix: '/api/v1' },

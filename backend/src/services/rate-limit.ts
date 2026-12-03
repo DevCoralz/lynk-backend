@@ -13,6 +13,9 @@ export const conversationLimiter = createLimiter({ limit: 10, windowMs: 60_000 }
 /** Live username checks while typing. */
 export const usernameCheckLimiter = createLimiter({ limit: 30, windowMs: 60_000 });
 
+/** Media uploads: 10 per minute, at most one every 3 seconds. */
+export const uploadLimiter = createLimiter({ limit: 10, windowMs: 60_000, minIntervalMs: 3000 });
+
 export function enforceLimit(check: (key: string) => boolean, key: string, message: string): void {
   if (!check(key)) {
     throw new HttpError(429, 'TOO_MANY_REQUESTS', message);

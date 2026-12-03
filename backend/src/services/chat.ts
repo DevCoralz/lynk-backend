@@ -22,6 +22,7 @@ export type ChatMessage = {
   conversation_id: string;
   sender_id: string;
   text: string;
+  media_id: string | null;
   created_at: Date;
   deleted: boolean;
 };
@@ -31,6 +32,7 @@ type MessageRow = {
   conversation_id: string;
   sender_id: string;
   text: string;
+  media_id: string | null;
   created_at: Date;
   deleted_at: Date | null;
 };
@@ -41,12 +43,13 @@ export function serializeMessage(row: MessageRow) {
     conversation_id: row.conversation_id,
     sender_id: row.sender_id,
     text: row.text,
+    media_id: row.media_id ?? null,
     created_at: row.created_at,
     deleted: Boolean(row.deleted_at),
   };
 }
 
-const MESSAGE_COLUMNS = 'id, conversation_id, sender_id, text, created_at, deleted_at';
+const MESSAGE_COLUMNS = 'id, conversation_id, sender_id, text, media_id, created_at, deleted_at';
 
 /** 403 unless the user has a live (not hidden) participant row. */
 export async function assertParticipant(userId: string, conversationId: string) {
@@ -68,20 +71,33 @@ export async function assertParticipant(userId: string, conversationId: string) 
 }
 
 /** Validates, stores and broadcasts one message. Shared by REST and sockets. */
-export async function sendMessage(userId: string, conversationId: string, rawText: string) {
+export async function sendMessage(
+  userId: string,
+  conversationId: string,
+  rawText: string,
+  mediaId: string | null = null,
+) {
   const text = sanitizeText(rawText);
-  if (!text) {
-    throw badRequest('Message text cannot be empty');
+  if (!text && !mediaId) {
+    throw badRequest('Message text or media is required');
   }
 
   await assertParticipant(userId, conversationId);
 
+  // If a media id is supplied, it must belong to this user.
+  if (mediaId) {
+    const { rows } = await withUser(userId, (client) =>
+      client.query('SELECT id FROM media WHERE id = $1', [mediaId]),
+    );
+    if (!rows[0]) throw badRequest('Invalid media id');
+  }
+
   const row = await withUser(userId, async (client) => {
     const { rows } = await client.query(
-      `INSERT INTO messages (conversation_id, sender_id, text)
-       VALUES ($1, $2, $3)
+      `INSERT INTO messages (conversation_id, sender_id, text, media_id)
+       VALUES ($1, $2, $3, $4)
        RETURNING ${MESSAGE_COLUMNS}`,
-      [conversationId, userId, text],
+      [conversationId, userId, text, mediaId],
     );
     const message = rows[0];
     // The conversation list sorts on this, so keep it in the same transaction.

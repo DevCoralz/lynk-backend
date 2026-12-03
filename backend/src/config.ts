@@ -26,6 +26,16 @@ const schema = z.object({
   CORS_ORIGINS: z.string().default('*'),
   PUBLIC_APP_URL: z.string().url().default('http://localhost:3000'),
 
+  // Telegram (MTProto) storage for media uploads. Optional: when unset, media
+  // endpoints return 503 and the rest of the app keeps working.
+  TELEGRAM_API_ID: z.coerce.number().int().positive().optional(),
+  TELEGRAM_API_HASH: z.string().min(1).optional(),
+  TELEGRAM_SESSION: z.string().min(1).optional(),
+  TELEGRAM_CHANNEL: z.string().min(1).optional(),
+  // Some secret stores call it TELEGRAM_CHANNEL_ID.
+  TELEGRAM_CHANNEL_ID: z.string().min(1).optional(),
+  MEDIA_MAX_BYTES: z.coerce.number().int().positive().default(26_214_400),
+
   BCRYPT_ROUNDS: z.coerce.number().int().min(10).max(15).default(12),
 
   EMAIL_FROM: z.string().default('Lynk <no-reply@lynk.app>'),
@@ -87,4 +97,18 @@ export const config = {
     pass: env.SMTP_PASS,
     secure: Boolean(env.SMTP_SECURE),
   },
+
+  telegram: {
+    apiId: env.TELEGRAM_API_ID,
+    apiHash: env.TELEGRAM_API_HASH,
+    session: env.TELEGRAM_SESSION,
+    channel: env.TELEGRAM_CHANNEL ?? env.TELEGRAM_CHANNEL_ID,
+    configured: Boolean(
+      env.TELEGRAM_API_ID &&
+        env.TELEGRAM_API_HASH &&
+        env.TELEGRAM_SESSION &&
+        (env.TELEGRAM_CHANNEL ?? env.TELEGRAM_CHANNEL_ID),
+    ),
+  },
+  mediaMaxBytes: env.MEDIA_MAX_BYTES,
 } as const;

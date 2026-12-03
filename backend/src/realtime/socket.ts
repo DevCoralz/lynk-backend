@@ -122,13 +122,15 @@ export function attachRealtime(app: FastifyInstance): Server {
 
     socket.on('message:send', async (payload: unknown, ack?: Ack) => {
       try {
-        enforceLimit(messageLimiter, userId, 'You are sending messages too quickly');
-        const body = (payload ?? {}) as { conversation_id?: unknown; text?: unknown };
+        const body = (payload ?? {}) as { conversation_id?: unknown; text?: unknown; media_id?: unknown };
         const conversationId = String(body.conversation_id ?? '');
         const text = sanitizeText(String(body.text ?? ''));
+        const mediaId = body.media_id ? String(body.media_id) : null;
         if (!conversationId) throw new HttpError(400, 'BAD_REQUEST', 'conversation_id is required');
+        if (!text && !mediaId) throw new HttpError(400, 'BAD_REQUEST', 'text or media_id is required');
 
-        const message = await sendMessage(userId, conversationId, text);
+        enforceLimit(messageLimiter, userId, 'You are sending messages too quickly');
+        const message = await sendMessage(userId, conversationId, text, mediaId);
         ack?.({ ok: true, message });
       } catch (error) {
         ack?.(errorReply(error));
