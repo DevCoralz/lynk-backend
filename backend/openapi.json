@@ -1,0 +1,1894 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Lynk Backend API",
+    "version": "0.1.0",
+    "description": "REST API. Responses are code-only: errors are { error: { code, details? } } with no human-readable text. Paths are registered per module under /api/v1; this document currently ships the component schemas (generated from src/modules/*/schemas.ts). Route-level path docs are a follow-up."
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
+  "components": {
+    "schemas": {
+      "ErrorEnvelope": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "details": {}
+            },
+            "required": [
+              "code"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "AdminlistQuerySchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "AuthdeviceInfoSchema": {
+        "type": "string",
+        "enum": [
+          "web",
+          "ios",
+          "android",
+          "desktop",
+          "other"
+        ],
+        "default": "web"
+      },
+      "AuthforgotPasswordSchema": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "format": "email"
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "AuthloginSchema": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 72
+          },
+          "deviceInfo": {
+            "type": "string",
+            "enum": [
+              "web",
+              "ios",
+              "android",
+              "desktop",
+              "other"
+            ],
+            "default": "web"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
+      },
+      "AuthlogoutSchema": {
+        "type": "object",
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "minLength": 10
+          }
+        }
+      },
+      "AuthpasswordSchema": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 72
+      },
+      "AuthrefreshSchema": {
+        "type": "object",
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "minLength": 10
+          },
+          "deviceInfo": {
+            "type": "string",
+            "enum": [
+              "web",
+              "ios",
+              "android",
+              "desktop",
+              "other"
+            ],
+            "default": "web"
+          }
+        }
+      },
+      "AuthregisterSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 72
+          },
+          "deviceInfo": {
+            "type": "string",
+            "enum": [
+              "web",
+              "ios",
+              "android",
+              "desktop",
+              "other"
+            ],
+            "default": "web"
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "password"
+        ]
+      },
+      "AuthresetPasswordSchema": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 10
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 72
+          }
+        },
+        "required": [
+          "token",
+          "password"
+        ]
+      },
+      "AuthverifyEmailSchema": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "format": "email"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^\\d{6}$"
+          }
+        },
+        "required": [
+          "email",
+          "code"
+        ]
+      },
+      "AutomationbotAndFlowParamSchema": {
+        "type": "object",
+        "properties": {
+          "bot_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "flow_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "bot_id",
+          "flow_id"
+        ]
+      },
+      "AutomationbotAndKeyParamSchema": {
+        "type": "object",
+        "properties": {
+          "bot_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "bot_id",
+          "key"
+        ]
+      },
+      "AutomationbotIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "bot_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "bot_id"
+        ]
+      },
+      "AutomationbotIdSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "AutomationcreateFlowBodySchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "trigger_type": {
+            "type": "string"
+          },
+          "trigger_config": {},
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action_type": {
+                  "type": "string"
+                },
+                "action_config": {}
+              },
+              "required": [
+                "action_type"
+              ]
+            }
+          },
+          "is_enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "trigger_type"
+        ]
+      },
+      "AutomationflowIdSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "AutomationsetVariableBodySchema": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ]
+      },
+      "AutomationstepSchema": {
+        "type": "object",
+        "properties": {
+          "action_type": {
+            "type": "string"
+          },
+          "action_config": {}
+        },
+        "required": [
+          "action_type"
+        ]
+      },
+      "AutomationupdateFlowBodySchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "is_enabled": {
+            "type": "boolean"
+          },
+          "trigger_type": {
+            "type": "string"
+          },
+          "trigger_config": {},
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action_type": {
+                  "type": "string"
+                },
+                "action_config": {}
+              },
+              "required": [
+                "action_type"
+              ]
+            }
+          }
+        }
+      },
+      "BotsanswerCallbackQueryBodySchema": {
+        "type": "object",
+        "properties": {
+          "callback_query_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "show_alert": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "callback_query_id"
+        ]
+      },
+      "BotsbotIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "bot_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "bot_id"
+        ]
+      },
+      "BotsbotIdSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "BotscreateBotBodySchema": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 30
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 64
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "username",
+          "name"
+        ]
+      },
+      "BotsdeleteMessageBodySchema": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "message_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "chat_id",
+          "message_id"
+        ]
+      },
+      "BotsdeleteWebhookBodySchema": {
+        "type": "object",
+        "properties": {
+          "drop_pending_updates": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "BotseditMessageTextBodySchema": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "message_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "reply_markup": {}
+        },
+        "required": [
+          "chat_id",
+          "message_id",
+          "text"
+        ]
+      },
+      "BotsgetChatBodySchema": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          }
+        },
+        "required": [
+          "chat_id"
+        ]
+      },
+      "BotsgetFileBodySchema": {
+        "type": "object",
+        "properties": {
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "media_id"
+        ]
+      },
+      "BotsgetUpdatesBodySchema": {
+        "type": "object",
+        "properties": {
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100
+          },
+          "timeout": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 25,
+            "default": 0
+          },
+          "allowed_updates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "BotspatchBotBodySchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 64
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512
+          },
+          "commands": {},
+          "webhookUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2048
+          },
+          "webhookSecret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 256
+          }
+        }
+      },
+      "BotssendChatActionBodySchema": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "action": {
+            "type": "string",
+            "default": "typing"
+          }
+        },
+        "required": [
+          "chat_id"
+        ]
+      },
+      "BotssendMediaBodySchema": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "caption": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "reply_markup": {}
+        },
+        "required": [
+          "chat_id",
+          "media_id"
+        ]
+      },
+      "BotssendMessageBodySchema": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000
+          },
+          "reply_markup": {},
+          "disable_notification": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "chat_id",
+          "text"
+        ]
+      },
+      "BotssetMyCommandsBodySchema": {
+        "type": "object",
+        "properties": {
+          "commands": {}
+        }
+      },
+      "BotssetWebhookBodySchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "secret_token": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "drop_pending_updates": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "BotsusernameSchema": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 30
+      },
+      "ChannelsavatarBodySchema": {
+        "type": "object",
+        "properties": {
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "media_id"
+        ]
+      },
+      "ChannelschannelAndPostParamSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "post_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "post_id"
+        ]
+      },
+      "ChannelschannelPostsQuerySchema": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 20
+          }
+        }
+      },
+      "ChannelschannelsQuerySchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "mine": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "ChannelscodeParamSchema": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "ChannelscommentsQuerySchema": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 20
+          }
+        }
+      },
+      "ChannelscreateChannelBodySchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "username": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 32
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "is_public": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "ChannelscreateCommentBodySchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "ChannelscreatePostBodySchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ChannelsidParamSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "ChannelsidSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "ChannelspostAndCommentParamSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "comment_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "comment_id"
+        ]
+      },
+      "ChannelsreactBodySchema": {
+        "type": "object",
+        "properties": {
+          "emoji": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8
+          }
+        },
+        "required": [
+          "emoji"
+        ]
+      },
+      "ChannelsupdateChannelBodySchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512
+          },
+          "is_public": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ConversationscallbackBodySchema": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "ConversationsconversationIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "conversation_id"
+        ]
+      },
+      "ConversationsconversationIdSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "ConversationscreateSchema": {
+        "type": "object",
+        "properties": {
+          "other_user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "other_user_id"
+        ]
+      },
+      "ConversationsforwardMessageBodySchema": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "conversation_id"
+        ]
+      },
+      "ConversationshistorySchema": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 50
+          }
+        }
+      },
+      "ConversationsmessageIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "message_id"
+        ]
+      },
+      "ConversationsmessageIdSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "ConversationsmessageSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 5000,
+            "default": ""
+          },
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sticker_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "view_once": {
+            "type": "boolean",
+            "default": false
+          },
+          "view_once_text": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "ConversationsmessageTextSchema": {
+        "type": "string",
+        "maxLength": 5000
+      },
+      "GroupsaddMemberBodySchema": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "member",
+              "admin"
+            ],
+            "default": "member"
+          }
+        },
+        "required": [
+          "user_id"
+        ]
+      },
+      "GroupsavatarBodySchema": {
+        "type": "object",
+        "properties": {
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "media_id"
+        ]
+      },
+      "GroupscodeParamSchema": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "GroupsconversationAndRequestParamSchema": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "request_id"
+        ]
+      },
+      "GroupsconversationAndUserParamSchema": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "user_id"
+        ]
+      },
+      "GroupsconversationIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "conversation_id"
+        ]
+      },
+      "GroupscreateGroupBodySchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "member_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "default": []
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "GroupsgroupSettingsBodySchema": {
+        "type": "object",
+        "properties": {
+          "who_can_send": {
+            "type": "string",
+            "enum": [
+              "all",
+              "admins"
+            ]
+          },
+          "who_can_add": {
+            "type": "string",
+            "enum": [
+              "all",
+              "admins"
+            ]
+          },
+          "who_can_edit_info": {
+            "type": "string",
+            "enum": [
+              "all",
+              "admins"
+            ]
+          },
+          "slow_mode_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400
+          }
+        }
+      },
+      "GroupsidSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "GroupsroleBodySchema": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "member",
+              "admin"
+            ]
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
+      "GroupstransferOwnershipBodySchema": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "user_id"
+        ]
+      },
+      "GroupsupdateGroupBodySchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512
+          }
+        }
+      },
+      "MediamediaIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "media_id"
+        ]
+      },
+      "MediamediaIdSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "ReactionscreatePackBodySchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "sticker_media_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "default": []
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "ReactionsmessageIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "ReactionsmessageIdSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "ReactionspackIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "ReactionspackIdSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "ReactionspacksQuerySchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "official": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "ReactionsreactBodySchema": {
+        "type": "object",
+        "properties": {
+          "emoji": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16
+          }
+        },
+        "required": [
+          "emoji"
+        ]
+      },
+      "ReactionsstickerIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "ReactionsstickerIdSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "ScheduledconvIdSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "ScheduledconversationIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "conversation_id"
+        ]
+      },
+      "ScheduledcreateScheduledBodySchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sticker_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "view_once": {
+            "type": "boolean"
+          },
+          "send_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "send_at"
+        ]
+      },
+      "ScheduledschedIdSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "ScheduledscheduledIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "ScheduledupdateScheduledBodySchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "send_at": {
+            "type": "string"
+          }
+        }
+      },
+      "SettingschannelIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "SettingschannelSettingsBodySchema": {
+        "type": "object",
+        "properties": {
+          "muted_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "comments_enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SettingschatSettingsBodySchema": {
+        "type": "object",
+        "properties": {
+          "muted_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "wallpaper": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64
+          }
+        }
+      },
+      "SettingsconversationIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "conversation_id"
+        ]
+      },
+      "SettingsidSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "SettingsuserSettingsBodySchema": {
+        "type": "object",
+        "properties": {
+          "last_seen_visibility": {
+            "type": "string",
+            "enum": [
+              "everyone",
+              "contacts",
+              "nobody"
+            ]
+          },
+          "profile_photo_visibility": {
+            "type": "string",
+            "enum": [
+              "everyone",
+              "contacts",
+              "nobody"
+            ]
+          },
+          "status_visibility": {
+            "type": "string",
+            "enum": [
+              "contacts",
+              "contacts_except",
+              "selected",
+              "nobody"
+            ]
+          },
+          "read_receipts": {
+            "type": "boolean"
+          },
+          "group_add_permission": {
+            "type": "string",
+            "enum": [
+              "everyone",
+              "contacts",
+              "nobody"
+            ]
+          }
+        }
+      },
+      "StatuscreateStatusBodySchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "image",
+              "video",
+              "voice"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bg_color": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "contacts",
+              "contacts_except",
+              "selected"
+            ],
+            "default": "contacts"
+          },
+          "audience_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "default": []
+          },
+          "expires_in_hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24,
+            "default": 24
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "StatusreactBodySchema": {
+        "type": "object",
+        "properties": {
+          "emoji": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8
+          }
+        },
+        "required": [
+          "emoji"
+        ]
+      },
+      "StatusstatusIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "StatusstatusIdSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "UsersidSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "UserssearchUsersQuerySchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 50
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "UserssetupSchema": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 30,
+            "pattern": "^[a-z0-9._]+$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "dateOfBirth": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "bio": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "profilePic": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2048,
+            "format": "uri"
+          }
+        },
+        "required": [
+          "username",
+          "name",
+          "dateOfBirth"
+        ]
+      },
+      "UsersupdateMeSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "bio": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "profilePic": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2048,
+            "format": "uri"
+          },
+          "dateOfBirth": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "UsersuserIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "UsersusernameBodySchema": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 30,
+            "pattern": "^[a-z0-9._]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "UsersusernameParamSchema": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 30
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "WalletsattachPaymentBodySchema": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "wallet_transaction_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "wallet_transaction_id"
+        ]
+      },
+      "WalletschainParamSchema": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chain"
+        ]
+      },
+      "WalletscreateWalletBodySchema": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "chain"
+        ]
+      },
+      "WalletsestimateFeeBodySchema": {
+        "type": "object",
+        "properties": {
+          "asset": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number"
+          }
+        }
+      },
+      "WalletsfreezeBodySchema": {
+        "type": "object",
+        "properties": {
+          "frozen": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "frozen"
+        ]
+      },
+      "WalletspinBodySchema": {
+        "type": "object",
+        "properties": {
+          "pin": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 16
+          }
+        },
+        "required": [
+          "pin"
+        ]
+      },
+      "WalletsrateQuerySchema": {
+        "type": "object",
+        "properties": {
+          "asset": {
+            "type": "string"
+          },
+          "fiat": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset",
+          "fiat"
+        ]
+      },
+      "WalletssendBodySchema": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "minLength": 1
+          },
+          "asset": {
+            "type": "string",
+            "minLength": 1
+          },
+          "amount": {
+            "type": "number"
+          },
+          "pin": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "to",
+          "asset",
+          "amount"
+        ]
+      },
+      "WalletstransactionsQuerySchema": {
+        "type": "object",
+        "properties": {
+          "asset": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "in",
+              "out"
+            ]
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50
+          }
+        }
+      },
+      "WalletsuserIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "user_id"
+        ]
+      },
+      "WalletsuserIdSchema": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "WalletswalletIdParamSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "WalletswalletIdSchema": {
+        "type": "string",
+        "format": "uuid"
+      }
+    },
+    "parameters": {}
+  },
+  "paths": {},
+  "webhooks": {}
+}

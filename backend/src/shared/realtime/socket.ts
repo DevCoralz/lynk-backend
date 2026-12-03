@@ -47,11 +47,11 @@ async function ensureMembership(socket: Socket, conversationId: string): Promise
   await socket.join(conversationRoom(conversationId));
 }
 
-function errorReply(error: unknown): { ok: false; error: { code: string; message: string } } {
+function errorReply(error: unknown): { ok: false; error: { code: string } } {
   if (error instanceof HttpError) {
-    return { ok: false, error: { code: error.code, message: error.message } };
+    return { ok: false, error: { code: error.code } };
   }
-  return { ok: false, error: { code: 'INTERNAL_ERROR', message: 'Something went wrong' } };
+  return { ok: false, error: { code: 'INTERNAL_ERROR' } };
 }
 
 export function attachRealtime(app: FastifyInstance): Server {
