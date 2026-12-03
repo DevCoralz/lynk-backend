@@ -2,7 +2,7 @@ import { systemPool, withUser } from '../../shared/db/pool.js';
 import { badRequest, forbidden, HttpError } from '../../shared/lib/errors.js';
 import { ERROR_CODES } from '../../shared/error-codes.js';
 import { isBlockedEither, canMessage } from '../../shared/visibility.js';
-import { emitToConversation } from '../../shared/realtime/hub.js';
+import { emitToConversation, emitToUser } from '../../shared/realtime/hub.js';
 import { enqueueMessageUpdate } from '../../modules/bots/updates.js';
 
 /** Messages are plain text: drop tags and control characters before storing. */
@@ -192,17 +192,32 @@ export async function markConversationRead(userId: string, conversationId: strin
     );
     await client.query(
       `UPDATE messages SET status = 'read'
-       WHERE conversation_id = $1 AND sender_id <> $2 AND status <> 'read'`,
+       WHERE conversation_id = $1 AND sender_id <> $2 AND status <> 'read'
+         AND NOT EXISTS (
+           SELECT 1 FROM blocks b
+           WHERE (b.blocker_id = $2 AND b.blocked_id = messages.sender_id)
+              OR (b.blocker_id = messages.sender_id AND b.blocked_id = $2)
+         )`,
       [conversationId, userId],
     );
     return rows[0]?.last_read_at as Date;
   });
 
-  emitToConversation(conversationId, 'message:read', {
-    conversation_id: conversationId,
-    reader_id: userId,
-    read_at: readAt,
-  });
+  // Read receipts are suppressed for blocked pairs.
+  const { rows: partRows } = await systemPool.query(
+    'SELECT user_id FROM conversation_participants WHERE conversation_id = $1 AND deleted_at IS NULL',
+    [conversationId],
+  );
+  const targets = new Set<string>(partRows.map((row) => row.user_id as string));
+  for (const targetId of targets) {
+    if (targetId === userId) continue;
+    if (await isBlockedEither(userId, targetId)) continue;
+    emitToUser(targetId, 'message:read', {
+      conversation_id: conversationId,
+      reader_id: userId,
+      read_at: readAt,
+    });
+  }
 
   return readAt;
 }

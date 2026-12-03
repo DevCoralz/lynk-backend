@@ -421,10 +421,12 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
       // ignore
     }
 
-    emitToUser(msg.sender_id, 'message:opened', {
-      message_id: params.message_id,
-      conversation_id: msg.conversation_id,
-    });
+    if (!(await isBlockedEither(user_id, msg.sender_id))) {
+      emitToUser(msg.sender_id, 'message:opened', {
+        message_id: params.message_id,
+        conversation_id: msg.conversation_id,
+      });
+    }
 
     reply.header('Content-Type', row.mime_type);
     reply.header('Content-Length', data.length);
@@ -455,7 +457,9 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
       return rowCount;
     });
     if (!updated) throw new HttpError(410, ERROR_CODES.GONE, 'Already opened');
-    emitToUser(msg.sender_id, 'message:opened', { message_id: params.message_id, conversation_id: msg.conversation_id });
+    if (!(await isBlockedEither(user_id, msg.sender_id))) {
+      emitToUser(msg.sender_id, 'message:opened', { message_id: params.message_id, conversation_id: msg.conversation_id });
+    }
     return reply.send({ text: msg.text });
   });
 

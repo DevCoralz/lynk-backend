@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { Server, type Socket } from 'socket.io';
 import { config } from '../config.js';
-import { withUser } from '../db/pool.js';
+import { systemPool, withUser } from '../db/pool.js';
 import { HttpError } from '../lib/errors.js';
 import { verifyAccessToken, type AccessTokenPayload } from '../lib/tokens.js';
 import {
@@ -12,8 +12,9 @@ import {
   sendMessage,
 } from '../../modules/conversations/service.js';
 import { enforceLimit, messageLimiter } from '../rate-limit.js';
-import { conversationRoom, setRealtime, userRoom } from './hub.js';
+import { conversationRoom, emitToUser, setRealtime, userRoom } from './hub.js';
 import { isOnline, markOffline, markOnline, touchLastSeen } from './presence.js';
+import { isBlockedEither } from '../visibility.js';
 
 type SocketData = {
   user: AccessTokenPayload;
@@ -110,9 +111,22 @@ export function attachRealtime(app: FastifyInstance): Server {
       }
 
       // Presence goes to the people who share a conversation, not to everyone.
+      // Blocked pairs are skipped so presence does not leak block status.
       if (!wasOnline) {
+        const targets = new Set<string>();
         for (const conversationId of data.conversationIds) {
-          socket.to(conversationRoom(conversationId)).emit('user:online', {
+          const { rows } = await systemPool.query(
+            'SELECT user_id FROM conversation_participants WHERE conversation_id = $1 AND deleted_at IS NULL',
+            [conversationId],
+          );
+          for (const row of rows) {
+            const targetId = row.user_id as string;
+            if (targetId !== userId) targets.add(targetId);
+          }
+        }
+        for (const targetId of targets) {
+          if (await isBlockedEither(userId, targetId)) continue;
+          emitToUser(targetId, 'user:online', {
             user_id: userId,
             last_seen_at: null,
           });
@@ -150,19 +164,28 @@ export function attachRealtime(app: FastifyInstance): Server {
       }
     });
 
-    const setTyping = (payload: unknown, isTyping: boolean) => {
+    const setTyping = async (payload: unknown, isTyping: boolean) => {
       const body = (payload ?? {}) as { conversation_id?: unknown };
       const conversationId = String(body.conversation_id ?? '');
       const joined =
         data.conversationIds.has(conversationId) || socket.rooms.has(conversationRoom(conversationId));
       if (!joined) return;
 
-      // Only the other participant(s) should see the indicator.
-      socket.to(conversationRoom(conversationId)).emit('typing', {
-        conversation_id: conversationId,
-        user_id: userId,
-        is_typing: isTyping,
-      });
+      // Only non-blocked participant(s) should see the indicator.
+      const { rows } = await systemPool.query(
+        'SELECT user_id FROM conversation_participants WHERE conversation_id = $1 AND deleted_at IS NULL',
+        [conversationId],
+      );
+      const targets = new Set<string>(rows.map((row) => row.user_id as string));
+      for (const targetId of targets) {
+        if (targetId === userId) continue;
+        if (await isBlockedEither(userId, targetId)) continue;
+        emitToUser(targetId, 'typing', {
+          conversation_id: conversationId,
+          user_id: userId,
+          is_typing: isTyping,
+        });
+      }
     };
 
     socket.on('typing:start', (payload: unknown) => setTyping(payload, true));
@@ -192,8 +215,20 @@ export function attachRealtime(app: FastifyInstance): Server {
         app.log.error(error, 'failed to persist last_seen_at');
       }
 
+      const offlineTargets = new Set<string>();
       for (const conversationId of data.conversationIds) {
-        io.to(conversationRoom(conversationId)).emit('user:offline', {
+        const { rows } = await systemPool.query(
+          'SELECT user_id FROM conversation_participants WHERE conversation_id = $1 AND deleted_at IS NULL',
+          [conversationId],
+        );
+        for (const row of rows) {
+          const targetId = row.user_id as string;
+          if (targetId !== userId) offlineTargets.add(targetId);
+        }
+      }
+      for (const targetId of offlineTargets) {
+        if (await isBlockedEither(userId, targetId)) continue;
+        io.to(userRoom(targetId)).emit('user:offline', {
           user_id: userId,
           last_seen_at: lastSeen,
         });

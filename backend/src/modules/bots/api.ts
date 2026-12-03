@@ -17,7 +17,7 @@ import {
 import { config } from '../../shared/config.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { HttpError, badRequest, notFound } from '../../shared/lib/errors.js';
-import { emitToConversation } from '../../shared/realtime/hub.js';
+import { emitToConversation, emitToConversationParticipants, emitToUser } from '../../shared/realtime/hub.js';
 import {
   findBotByToken,
   isValidWebhookUrl,
@@ -37,6 +37,7 @@ import {
 import { serializeMessage, sendMessage, type MessageRow } from '../../modules/conversations/service.js';
 import { downloadMedia, uploadMedia, isAllowedMime, sanitizeFileName } from '../../modules/media/service.js';
 import { isTelegramConfigured } from '../../shared/telegram.js';
+import { isBlockedEither } from '../../shared/visibility.js';
 import { botApiLimiter, enforceLimit, uploadLimiter } from '../../shared/rate-limit.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -218,7 +219,7 @@ const handlers: Record<string, Handler> = {
     if (!rows[0]) throw notFound('Message not found');
 
     const message = serializeMessage(rows[0] as MessageRow);
-    emitToConversation(conversationId, 'message:updated', message);
+    await emitToConversationParticipants(conversationId, 'message:updated', message, bot.user_id);
     return botMessage(bot, message);
   },
 
@@ -235,10 +236,10 @@ const handlers: Record<string, Handler> = {
     );
     if (!rowCount) throw notFound('Message not found');
 
-    emitToConversation(conversationId, 'message:deleted', {
+    await emitToConversationParticipants(conversationId, 'message:deleted', {
       conversation_id: conversationId,
       message_id: body.message_id,
-    });
+    }, bot.user_id);
     return true;
   },
 
@@ -246,11 +247,20 @@ const handlers: Record<string, Handler> = {
     const body = sendChatActionBodySchema.parse(payload);
 
     const conversationId = await resolveChat(bot, body.chat_id);
-    emitToConversation(conversationId, 'typing', {
-      conversation_id: conversationId,
-      user_id: bot.user_id,
-      is_typing: body.action === 'typing',
-    });
+    const { rows } = await systemPool.query(
+      'SELECT user_id FROM conversation_participants WHERE conversation_id = $1 AND deleted_at IS NULL',
+      [conversationId],
+    );
+    for (const row of rows) {
+      const targetId = row.user_id as string;
+      if (targetId === bot.user_id) continue;
+      if (await isBlockedEither(bot.user_id, targetId)) continue;
+      emitToUser(targetId, 'typing', {
+        conversation_id: conversationId,
+        user_id: bot.user_id,
+        is_typing: body.action === 'typing',
+      });
+    }
     return true;
   },
 
