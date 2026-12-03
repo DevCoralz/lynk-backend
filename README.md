@@ -51,6 +51,32 @@ profiles, `test/phase2.test.mjs` covers profile setup, discovery, conversations,
 messages and the Socket.IO path, `test/phase3.test.mjs` covers media and
 `test/bots.test.mjs` covers the bot platform.
 
+## Background workers
+
+The API process also runs two in-process timers. They are started in
+`src/server.ts` after the app is built and before it starts listening, and on
+`SIGINT`/`SIGTERM` they are stopped first: the timer is cleared and the tick
+already running is allowed to finish before Socket.IO, Fastify and the pools
+close.
+
+- `scheduled-messages` (every `SCHEDULED_MESSAGES_INTERVAL_MS`, default 30s):
+  sends scheduled messages whose `send_at` has passed and marks them `sent` or
+  `failed`, checking membership again at send time.
+- `webhook-delivery` (every `WEBHOOK_RETRY_INTERVAL_MS`, default 15s): retries bot
+  webhook updates that are still undelivered. Retries are bounded (5 passes,
+  and only within an hour of the update being created) and only updates that
+  were queued for a webhook are retried, so bots on long polling are untouched.
+
+Set `WORKERS_ENABLED=false` for a process that should only serve HTTP. These
+workers assume one API process (there is no cross-process claim or lock), so
+running several API replicas would need a leader or a `FOR UPDATE SKIP LOCKED`
+claim first.
+
+`GET /health` answers 200 while the process is up and now includes each
+worker's state; its `status` becomes `degraded` if a worker is stopped or its
+last tick failed. `GET /ready` answers 503 unless the database responds and the
+workers are healthy, so a load balancer can take an instance out of rotation.
+
 ## What is implemented
 
 Phase 1 - accounts:

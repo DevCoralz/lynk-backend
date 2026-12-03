@@ -38,6 +38,15 @@ const schema = z.object({
 
   BCRYPT_ROUNDS: z.coerce.number().int().min(10).max(15).default(12),
 
+  // In-process background workers (scheduled messages, bot webhook retries).
+  // Turn off for processes that should only serve HTTP.
+  WORKERS_ENABLED: z
+    .string()
+    .optional()
+    .transform((value) => value !== 'false'),
+  SCHEDULED_MESSAGES_INTERVAL_MS: z.coerce.number().int().min(1000).default(30_000),
+  WEBHOOK_RETRY_INTERVAL_MS: z.coerce.number().int().min(1000).default(15_000),
+
   // Wallets (optional). WALLET_ENCRYPTION_KEY enables custodial wallets; when it is
   // set, CHAIN_WEBHOOK_SECRET must also be set so the chain webhook endpoint is
   // not left open (see modules/wallets/service.ts).
@@ -107,6 +116,12 @@ export const config = {
 
   publicAppUrl: env.PUBLIC_APP_URL.replace(/\/$/, ''),
   bcryptRounds: env.BCRYPT_ROUNDS,
+
+  workers: {
+    enabled: env.WORKERS_ENABLED,
+    scheduledMessagesIntervalMs: env.SCHEDULED_MESSAGES_INTERVAL_MS,
+    webhookRetryIntervalMs: env.WEBHOOK_RETRY_INTERVAL_MS,
+  },
 
   mail: {
     from: env.EMAIL_FROM,

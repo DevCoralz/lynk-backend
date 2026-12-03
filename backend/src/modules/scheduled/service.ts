@@ -61,10 +61,12 @@ export async function cancelScheduled(userId: string, id: string) {
 }
 
 // worker helper: process due scheduled messages
-export async function processDueScheduled() {
+export async function processDueScheduled(): Promise<{ processed: number; sent: number; failed: number }> {
   const { rows } = await systemPool.query(
     `SELECT * FROM scheduled_messages WHERE status = 'pending' AND send_at <= now() LIMIT 50`,
   );
+  let sent = 0;
+  let failed = 0;
   for (const sm of rows) {
     try {
       // validate participant at send time
@@ -74,12 +76,16 @@ export async function processDueScheduled() {
       );
       if (!p[0]) {
         await systemPool.query(`UPDATE scheduled_messages SET status = 'failed' WHERE id = $1`, [sm.id]);
+        failed += 1;
         continue;
       }
       await sendMessage(sm.sender_id, sm.conversation_id, sm.text ?? '', sm.media_id, null, sm.view_once ?? false);
       await systemPool.query(`UPDATE scheduled_messages SET status = 'sent' WHERE id = $1`, [sm.id]);
+      sent += 1;
     } catch {
       await systemPool.query(`UPDATE scheduled_messages SET status = 'failed' WHERE id = $1`, [sm.id]);
+      failed += 1;
     }
   }
+  return { processed: rows.length, sent, failed };
 }
