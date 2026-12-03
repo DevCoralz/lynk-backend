@@ -1,33 +1,75 @@
 import { useState, type FormEvent } from 'react';
-import { login, register, type Self } from '../api';
+import { startAuth, verifyAuth, completeAuth, type Self } from '../api';
 import { LogoPlane } from '../icons';
 import { errorMessage } from '../utils';
 
 type Props = { onUser(user: Self): void };
 
-type Mode = 'login' | 'register';
-
-const DEMO_EMAIL = 'ava@lynk.app';
-const DEMO_PASSWORD = 'Password123!';
+type Step = 'identifier' | 'code' | 'password';
+type Mode = 'login' | 'signup';
 
 export function AuthScreen({ onUser }: Props) {
+  const [phoneMode, setPhoneMode] = useState(false);
+  const [identifier, setIdentifier] = useState('');
+  const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [ticket, setTicket] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>('login');
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [step, setStep] = useState<Step>('identifier');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function submit(event: FormEvent) {
+  async function submitIdentifier(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      const user =
-        mode === 'login'
-          ? await login(email.trim().toLowerCase(), password)
-          : await register(name.trim(), email.trim().toLowerCase(), password);
+      const type = phoneMode ? 'phone' : 'email';
+      const result = await startAuth(identifier.trim(), type);
+      setChallengeId(result.challenge_id);
+      setStep('code');
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitCode(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !challengeId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await verifyAuth(challengeId, code.trim());
+      if (result.status === 'authenticated') {
+        onUser(result.user);
+        return;
+      }
+      setTicket(result.ticket);
+      setMode(result.status === 'new_account' ? 'signup' : 'login');
+      setStep('password');
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitPassword(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !ticket) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const user = await completeAuth(
+        ticket,
+        password.trim() ? password : undefined,
+        mode === 'signup' ? name.trim() || undefined : undefined,
+      );
       onUser(user);
     } catch (failure) {
       setError(errorMessage(failure));
@@ -36,15 +78,13 @@ export function AuthScreen({ onUser }: Props) {
     }
   }
 
-  function switchMode(next: Mode) {
-    setMode(next);
-    setError(null);
-  }
-
-  function useDemo() {
-    setMode('login');
-    setEmail(DEMO_EMAIL);
-    setPassword(DEMO_PASSWORD);
+  function reset() {
+    setStep('identifier');
+    setChallengeId(null);
+    setTicket(null);
+    setCode('');
+    setPassword('');
+    setName('');
     setError(null);
   }
 
@@ -55,86 +95,123 @@ export function AuthScreen({ onUser }: Props) {
           <LogoPlane />
         </span>
         <h1 className="auth-title">LynkChat</h1>
-        <p className="auth-subtitle">
-          {mode === 'login'
-            ? 'Sign in with your email to keep chatting.'
-            : 'Create an account. We will email you a 6-digit code.'}
-        </p>
 
-        <div className="auth-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'login'}
-            className={`auth-tab${mode === 'login' ? ' active' : ''}`}
-            onClick={() => switchMode('login')}
-          >
-            Sign in
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'register'}
-            className={`auth-tab${mode === 'register' ? ' active' : ''}`}
-            onClick={() => switchMode('register')}
-          >
-            Create account
-          </button>
-        </div>
+        {step === 'identifier' ? (
+          <>
+            <p className="auth-subtitle">
+              Enter your {phoneMode ? 'phone number' : 'email'} to sign in or create an account.
+            </p>
+            <form className="form" onSubmit={submitIdentifier}>
+              <label className="field">
+                <span className="field-label">{phoneMode ? 'Phone' : 'Email'}</span>
+                <input
+                  type={phoneMode ? 'tel' : 'email'}
+                  autoComplete={phoneMode ? 'tel' : 'email'}
+                  value={identifier}
+                  onChange={(event) => setIdentifier(event.target.value)}
+                  placeholder={phoneMode ? '+1 555 000 0000' : 'you@example.com'}
+                  required
+                />
+              </label>
+              {error ? <p className="form-error">{error}</p> : null}
+              <button type="submit" className="button primary" disabled={busy}>
+                {busy ? <span className="spinner" /> : 'Continue'}
+              </button>
+            </form>
+            <p className="auth-foot">
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  setPhoneMode((v) => !v);
+                  setIdentifier('');
+                  setError(null);
+                }}
+              >
+                Use with {phoneMode ? 'email' : 'phone'} instead
+              </button>
+            </p>
+          </>
+        ) : null}
 
-        <form className="form" onSubmit={submit}>
-          {mode === 'register' ? (
-            <label className="field">
-              <span className="field-label">Name</span>
-              <input
-                autoComplete="name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Your name"
-                minLength={2}
-                maxLength={100}
-                required
-              />
-            </label>
-          ) : null}
+        {step === 'code' ? (
+          <>
+            <p className="auth-subtitle">Enter the 6-digit code we sent you.</p>
+            <form className="form" onSubmit={submitCode}>
+              <label className="field">
+                <span className="field-label">Code</span>
+                <input
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                  placeholder="123456"
+                  maxLength={6}
+                  required
+                />
+              </label>
+              {error ? <p className="form-error">{error}</p> : null}
+              <button type="submit" className="button primary" disabled={busy}>
+                {busy ? <span className="spinner" /> : 'Verify'}
+              </button>
+            </form>
+            <p className="auth-foot">
+              <button type="button" className="link" onClick={reset}>
+                Back
+              </button>
+            </p>
+          </>
+        ) : null}
 
-          <label className="field">
-            <span className="field-label">Email</span>
-            <input
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@example.com"
-              maxLength={320}
-              required
-            />
-          </label>
-
-          <label className="field">
-            <span className="field-label">Password</span>
-            <input
-              type="password"
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder={mode === 'login' ? 'Your password' : 'At least 8 characters'}
-              minLength={mode === 'login' ? 1 : 8}
-              maxLength={72}
-              required
-            />
-          </label>
-
-          {error ? <p className="form-error">{error}</p> : null}
-
-          <button type="submit" className="button primary" disabled={busy}>
-            {busy ? <span className="spinner" /> : mode === 'login' ? 'Sign in' : 'Create account'}
-          </button>
-        </form>
-
-        <p className="auth-foot">
-          Demo account <button type="button" className="link" onClick={useDemo}>ava@lynk.app</button>
-        </p>
+        {step === 'password' ? (
+          <>
+            <p className="auth-subtitle">
+              {mode === 'signup'
+                ? 'Create a password (optional). You can skip and set one later in settings.'
+                : 'Enter your password to continue.'}
+            </p>
+            <form className="form" onSubmit={submitPassword}>
+              {mode === 'signup' ? (
+                <label className="field">
+                  <span className="field-label">Name</span>
+                  <input
+                    autoComplete="name"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="Your name"
+                  />
+                </label>
+              ) : null}
+              <label className="field">
+                <span className="field-label">Password</span>
+                <input
+                  type="password"
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder={mode === 'signup' ? 'At least 8 characters (optional)' : 'Your password'}
+                  minLength={mode === 'signup' ? 0 : 1}
+                  required={mode === 'login'}
+                />
+              </label>
+              {error ? <p className="form-error">{error}</p> : null}
+              <button type="submit" className="button primary" disabled={busy}>
+                {busy ? (
+                  <span className="spinner" />
+                ) : mode === 'signup' ? (
+                  password.trim() ? 'Create account' : 'Skip and continue'
+                ) : (
+                  'Sign in'
+                )}
+              </button>
+            </form>
+            <p className="auth-foot">
+              <button type="button" className="link" onClick={reset}>
+                Back
+              </button>
+            </p>
+          </>
+        ) : null}
       </div>
     </div>
   );

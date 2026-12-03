@@ -12,7 +12,9 @@ import {
 } from './schemas.js';
 import { config } from '../../shared/config.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
+import { z } from 'zod';
 import { badRequest, conflict, tooManyRequests, unauthorized } from '../../shared/lib/errors.js';
+import { sendVerificationCode } from '../../shared/mailer.js';
 import { hashPassword, verifyPassword } from '../../shared/lib/password.js';
 import {
   createRefreshToken,
@@ -25,7 +27,7 @@ import {
 } from '../../shared/lib/tokens.js';
 import { SELF_COLUMNS, serializeSelf } from '../../shared/lib/user.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
-import { sendPasswordReset, sendVerificationCode } from '../../shared/mailer.js';
+import { sendPasswordReset } from '../../shared/mailer.js';
 
 function readCookie(request: { headers: { cookie?: string } }, name: string): string | null {
   const header = request.headers.cookie;
@@ -484,4 +486,257 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
     return reply.send({ user: serializeSelf(rows[0]) });
   });
+
+  // ------------------------------------------------------------- OTP start
+  app.post(
+    '/auth/start',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const body = z
+        .object({
+          identifier: z.string().min(3).max(320),
+          type: z.enum(['email', 'phone']).optional(),
+        })
+        .parse(request.body);
+
+      const type =
+        body.type ?? (body.identifier.includes('@') ? 'email' : 'phone');
+      const identifier = body.identifier.trim();
+
+      if (type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
+        throw badRequest('Invalid email address');
+      }
+      if (type === 'phone' && !/^\+?[0-9]{7,15}$/.test(identifier)) {
+        throw badRequest('Invalid phone number');
+      }
+
+      const { code, hash } = createVerificationCode();
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+      const { rows } = await systemPool.query(
+        `INSERT INTO auth_challenges (identifier_type, identifier, code, expires_at)
+         VALUES ($1, $2, $3, $4) RETURNING id`,
+        [type, identifier, hash, expiresAt],
+      );
+
+      if (type === 'email') {
+        await sendVerificationCode(identifier, code);
+      } else {
+        // Dev fallback: no SMS provider wired yet; log the code.
+        if (config.isProduction) {
+          throw new Error('SMS is not configured; cannot deliver code');
+        }
+        console.log(`[sms] to=${identifier} code=${code}`);
+      }
+
+      return reply.send({ challenge_id: rows[0].id, expires_in: 15 * 60 });
+    },
+  );
+
+  // ----------------------------------------------------------- OTP verify
+  app.post(
+    '/auth/verify',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const body = z
+        .object({
+          challenge_id: z.string().uuid(),
+          code: z.string().length(6),
+        })
+        .parse(request.body);
+
+      const { rows } = await systemPool.query(
+        `SELECT id, identifier_type, identifier, code, expires_at, is_used
+         FROM auth_challenges WHERE id = $1`,
+        [body.challenge_id],
+      );
+      const challenge = rows[0];
+      if (!challenge || challenge.is_used) {
+        throw unauthorized('Invalid or expired code');
+      }
+      if (new Date(challenge.expires_at).getTime() <= Date.now()) {
+        throw unauthorized('Invalid or expired code');
+      }
+      if (sha256(body.code) !== challenge.code) {
+        throw unauthorized('Invalid or expired code');
+      }
+
+      await systemPool.query('UPDATE auth_challenges SET is_used = true WHERE id = $1', [
+        body.challenge_id,
+      ]);
+
+      const type = challenge.identifier_type as 'email' | 'phone';
+      const identifier = challenge.identifier as string;
+
+      const userQuery =
+        type === 'email'
+          ? 'SELECT id, email, role, email_verified, password_hash FROM users WHERE lower(email) = $1'
+          : 'SELECT id, email, role, email_verified, password_hash FROM users WHERE phone = $1';
+      const { rows: userRows } = await systemPool.query(userQuery, [identifier]);
+      const user = userRows[0];
+
+      if (user) {
+        if (user.password_hash) {
+          const { rows: ticketRows } = await systemPool.query(
+            `INSERT INTO auth_tickets (identifier_type, identifier, user_id, purpose, expires_at)
+             VALUES ($1, $2, $3, 'login', $4) RETURNING id`,
+            [type, identifier, user.id, new Date(Date.now() + 10 * 60 * 1000)],
+          );
+          return reply.send({
+            status: 'password_required',
+            ticket: ticketRows[0].id,
+          });
+        }
+
+        const tokens = await issueSession(
+          {
+            id: user.id,
+            email: user.email ?? '',
+            role: user.role as Role,
+            email_verified: user.email_verified ?? true,
+          },
+          'web',
+        );
+        setRefreshCookie(reply, tokens.refreshToken, tokens.refreshTokenExpiresAt);
+        return reply.send({
+          status: 'authenticated',
+          user: serializeSelf(user),
+          tokens,
+        });
+      }
+
+      const { rows: ticketRows } = await systemPool.query(
+        `INSERT INTO auth_tickets (identifier_type, identifier, purpose, expires_at)
+         VALUES ($1, $2, 'signup', $3) RETURNING id`,
+        [type, identifier, new Date(Date.now() + 10 * 60 * 1000)],
+      );
+      return reply.send({
+        status: 'new_account',
+        ticket: ticketRows[0].id,
+      });
+    },
+  );
+
+  // -------------------------------------------------------- OTP complete
+  app.post(
+    '/auth/complete',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const body = z
+        .object({
+          ticket: z.string().uuid(),
+          password: z.string().min(8).max(72).optional(),
+          name: z.string().min(1).max(100).optional(),
+        })
+        .parse(request.body);
+
+      const { rows: ticketRows } = await systemPool.query(
+        `SELECT id, identifier_type, identifier, user_id, purpose, expires_at, is_used
+         FROM auth_tickets WHERE id = $1`,
+        [body.ticket],
+      );
+      const ticket = ticketRows[0];
+      if (!ticket || ticket.is_used) {
+        throw unauthorized('Invalid or expired ticket');
+      }
+      if (new Date(ticket.expires_at).getTime() <= Date.now()) {
+        throw unauthorized('Invalid or expired ticket');
+      }
+
+      const type = ticket.identifier_type as 'email' | 'phone';
+      const identifier = ticket.identifier as string;
+
+      if (ticket.purpose === 'signup') {
+        const userId = crypto.randomUUID();
+        const passwordHash = body.password ? await hashPassword(body.password) : null;
+        const name = body.name?.trim() || (type === 'email' ? identifier.split('@')[0] : 'User');
+
+        await withUser(userId, async (client) => {
+          if (type === 'email') {
+            await client.query(
+              `INSERT INTO users (id, name, email, password_hash, email_verified)
+               VALUES ($1, $2, $3, $4, true)`,
+              [userId, name, identifier, passwordHash],
+            );
+          } else {
+            await client.query(
+              `INSERT INTO users (id, name, phone, password_hash)
+               VALUES ($1, $2, $3, $4)`,
+              [userId, name, identifier, passwordHash],
+            );
+          }
+        });
+
+        await systemPool.query('UPDATE auth_tickets SET is_used = true WHERE id = $1', [body.ticket]);
+
+        const userRow = { id: userId, email: type === 'email' ? identifier : null, role: 'user', email_verified: type === 'email' };
+        const tokens = await issueSession(
+          {
+            id: userId,
+            email: type === 'email' ? identifier : '',
+            role: 'user' as Role,
+            email_verified: type === 'email',
+          },
+          'web',
+        );
+        setRefreshCookie(reply, tokens.refreshToken, tokens.refreshTokenExpiresAt);
+
+        const { rows: selfRows } = await systemPool.query(
+          `SELECT ${SELF_COLUMNS} FROM users WHERE id = $1`,
+          [userId],
+        );
+        return reply.status(201).send({
+          user: serializeSelf(selfRows[0]),
+          tokens,
+          requiresEmailVerification: false,
+        });
+      }
+
+      // login purpose
+      if (!ticket.user_id) {
+        throw unauthorized('Invalid or expired ticket');
+      }
+      const { rows: userRows } = await systemPool.query(
+        `SELECT ${SELF_COLUMNS}, password_hash FROM users WHERE id = $1`,
+        [ticket.user_id],
+      );
+      const user = userRows[0];
+      if (!user) throw unauthorized('Account no longer exists');
+
+      if (user.password_hash) {
+        if (!body.password) {
+          throw badRequest('Password is required');
+        }
+        const ok = await verifyPassword(body.password, user.password_hash);
+        if (!ok) throw unauthorized('Invalid email or password');
+      }
+
+      if (body.password && !user.password_hash) {
+        const hash = await hashPassword(body.password);
+        await systemPool.query(
+          'UPDATE users SET password_hash = $1, updated_at = now() WHERE id = $2',
+          [hash, user.id],
+        );
+      }
+
+      await systemPool.query('UPDATE auth_tickets SET is_used = true WHERE id = $1', [body.ticket]);
+
+      const tokens = await issueSession(
+        {
+          id: user.id,
+          email: user.email ?? '',
+          role: user.role as Role,
+          email_verified: user.email_verified ?? true,
+        },
+        'web',
+      );
+      setRefreshCookie(reply, tokens.refreshToken, tokens.refreshTokenExpiresAt);
+
+      return reply.send({
+        user: serializeSelf(user),
+        tokens,
+        requiresEmailVerification: !user.email_verified,
+      });
+    },
+  );
 }
+

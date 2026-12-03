@@ -259,6 +259,45 @@ export async function register(name: string, email: string, password: string): P
   return result.user;
 }
 
+export type AuthStartResult = { challenge_id: string; expires_in: number };
+export type AuthVerifyResult =
+  | { status: 'authenticated'; user: Self; tokens: Tokens }
+  | { status: 'password_required'; ticket: string }
+  | { status: 'new_account'; ticket: string };
+
+export async function startAuth(identifier: string, type?: 'email' | 'phone'): Promise<AuthStartResult> {
+  const result = await request<AuthStartResult>('/api/v1/auth/start', {
+    method: 'POST',
+    body: { identifier, type },
+    auth: false,
+  });
+  return result;
+}
+
+export async function verifyAuth(challengeId: string, code: string): Promise<AuthVerifyResult> {
+  const result = await request<AuthVerifyResult>('/api/v1/auth/verify', {
+    method: 'POST',
+    body: { challenge_id: challengeId, code },
+    auth: false,
+  });
+  if (result.status === 'authenticated') storeTokens(result.tokens);
+  return result;
+}
+
+export async function completeAuth(
+  ticket: string,
+  password?: string,
+  name?: string,
+): Promise<Self> {
+  const result = await request<{ user: Self; tokens: Tokens }>('/api/v1/auth/complete', {
+    method: 'POST',
+    body: { ticket, password, name },
+    auth: false,
+  });
+  storeTokens(result.tokens);
+  return result.user;
+}
+
 export async function verifyEmail(email: string, code: string): Promise<Self> {
   const result = await request<{ user: Self }>('/api/v1/auth/verify-email', {
     method: 'POST',
