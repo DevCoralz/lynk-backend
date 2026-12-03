@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { withUser } from '../db/pool.js';
 import { HttpError, unauthorized } from '../lib/errors.js';
+import { ERROR_CODES } from '../error-codes.js';
 import { currentUser } from './auth.js';
 
 /**
@@ -24,7 +25,7 @@ export async function requireProfileSetup(
   if (!rows[0].profile_setup_completed) {
     throw new HttpError(
       403,
-      'PROFILE_SETUP_REQUIRED',
+      ERROR_CODES.PROFILE_SETUP_REQUIRED,
       'Complete your profile before using chat or discovery',
     );
   }

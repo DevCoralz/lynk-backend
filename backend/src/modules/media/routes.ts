@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { mediaIdParamSchema } from './schemas.js';
 import { config } from '../../shared/config.js';
 import { HttpError, badRequest } from '../../shared/lib/errors.js';
+import { ERROR_CODES } from '../../shared/error-codes.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
 import { downloadMedia, uploadMedia, deleteMedia, isAllowedMime, sanitizeFileName, normalizeMime } from './service.js';
@@ -10,7 +11,7 @@ import { isTelegramConfigured } from '../../shared/telegram.js';
 
 function requireStorage(): void {
   if (!isTelegramConfigured()) {
-    throw new HttpError(503, 'TELEGRAM_NOT_CONFIGURED', 'Media storage is not configured');
+    throw new HttpError(503, ERROR_CODES.TELEGRAM_NOT_CONFIGURED, 'Media storage is not configured');
   }
 }
 

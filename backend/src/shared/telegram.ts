@@ -4,6 +4,7 @@ import { Api } from 'telegram';
 const { StringSession } = sessions;
 import { config } from './config.js';
 import { HttpError } from './lib/errors.js';
+import { ERROR_CODES } from './error-codes.js';
 
 let client: TelegramClient | null = null;
 let connecting: Promise<TelegramClient> | null = null;
@@ -15,7 +16,7 @@ export function isTelegramConfigured(): boolean {
 /** Lazy, cached connection. Throws 503 when Telegram is not configured. */
 export async function getTelegramClient(): Promise<TelegramClient> {
   if (!isTelegramConfigured()) {
-    throw new HttpError(503, 'TELEGRAM_NOT_CONFIGURED', 'Media storage is not configured');
+    throw new HttpError(503, ERROR_CODES.TELEGRAM_NOT_CONFIGURED, 'Media storage is not configured');
   }
 
   if (client) return client;
@@ -30,7 +31,7 @@ export async function getTelegramClient(): Promise<TelegramClient> {
     );
     await c.connect();
     if (!(await c.checkAuthorization())) {
-      throw new HttpError(503, 'TELEGRAM_NOT_AUTHORIZED', 'Telegram session is not authorized');
+      throw new HttpError(503, ERROR_CODES.TELEGRAM_NOT_AUTHORIZED, 'Telegram session is not authorized');
     }
     // Warm the entity cache so a numeric channel id (-100...) resolves.
     await c.getDialogs({ limit: 200 });
@@ -100,12 +101,12 @@ async function downloadOnce(telegramMessageId: bigint): Promise<Buffer> {
 
   const [message] = await c.getMessages(channel, { ids: Number(telegramMessageId) });
   if (!message) {
-    throw new HttpError(404, 'MEDIA_NOT_FOUND', 'Media not found in storage');
+    throw new HttpError(404, ERROR_CODES.MEDIA_NOT_FOUND, 'Media not found in storage');
   }
 
   const data = await c.downloadMedia(message, {});
   if (!data) {
-    throw new HttpError(404, 'MEDIA_NOT_FOUND', 'Media bytes unavailable');
+    throw new HttpError(404, ERROR_CODES.MEDIA_NOT_FOUND, 'Media bytes unavailable');
   }
   if (Buffer.isBuffer(data)) return data;
   if (typeof data === 'string') return Buffer.from(data, 'utf8');

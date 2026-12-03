@@ -1,0 +1,26 @@
+// Single source of truth for the error `code` values emitted by the REST API.
+// The frontend (web/src/error-codes.ts) mirrors this list; both must stay in sync.
+// Add a new code here AND in the frontend in the same PR.
+export const ERROR_CODES = {
+  BAD_REQUEST: 'BAD_REQUEST',
+  UNAUTHORIZED: 'UNAUTHORIZED',
+  FORBIDDEN: 'FORBIDDEN',
+  NOT_FOUND: 'NOT_FOUND',
+  CONFLICT: 'CONFLICT',
+  TOO_MANY_REQUESTS: 'TOO_MANY_REQUESTS',
+  INTERNAL_ERROR: 'INTERNAL_ERROR',
+  VALIDATION_ERROR: 'VALIDATION_ERROR',
+  ERROR: 'ERROR',
+
+  PROFILE_SETUP_REQUIRED: 'PROFILE_SETUP_REQUIRED',
+  USERNAME_CHANGE_COOLDOWN: 'USERNAME_CHANGE_COOLDOWN',
+
+  MEDIA_NOT_FOUND: 'MEDIA_NOT_FOUND',
+  TELEGRAM_NOT_CONFIGURED: 'TELEGRAM_NOT_CONFIGURED',
+  TELEGRAM_NOT_AUTHORIZED: 'TELEGRAM_NOT_AUTHORIZED',
+
+  GONE: 'GONE',
+  USERNAME_TAKEN: 'USERNAME_TAKEN',
+} as const;
+
+export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

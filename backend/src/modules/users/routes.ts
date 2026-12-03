@@ -10,6 +10,7 @@ import {
 } from './schemas.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { HttpError, badRequest, conflict, notFound } from '../../shared/lib/errors.js';
+import { ERROR_CODES } from '../../shared/error-codes.js';
 import { PUBLIC_COLUMNS, SEARCH_COLUMNS, SELF_COLUMNS, serializePublic, serializeSelf } from '../../shared/lib/user.js';
 import {
   dateOfBirthSchema,
@@ -187,7 +188,7 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
       if (nextAllowed.getTime() > Date.now()) {
         throw new HttpError(
           429,
-          'USERNAME_CHANGE_COOLDOWN',
+          ERROR_CODES.USERNAME_CHANGE_COOLDOWN,
           `Usernames can change once every ${USERNAME_CHANGE_COOLDOWN_DAYS} days`,
           { nextAllowedAt: nextAllowed.toISOString() },
         );

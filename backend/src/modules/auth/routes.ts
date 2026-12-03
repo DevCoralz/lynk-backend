@@ -324,9 +324,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       }
 
       // Always the same answer: never reveal whether an email is registered.
-      return reply.send({
-        message: 'If an account exists for that email, a reset link has been sent.',
-      });
+      return reply.send({});
     },
   );
 
@@ -368,7 +366,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         );
       });
 
-      return reply.send({ message: 'Password updated. Please log in again.' });
+      return reply.send({});
     },
   );
 
@@ -434,7 +432,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         await sendNewVerificationCode(user.id, body.email);
       }
 
-      return reply.send({ message: 'If that account needs verification, a code has been sent.' });
+      return reply.send({});
     },
   );
 

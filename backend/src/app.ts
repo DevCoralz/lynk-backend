@@ -6,6 +6,7 @@ import { ZodError } from 'zod';
 import multipart from '@fastify/multipart';
 import { config } from './shared/config.js';
 import { HttpError } from './shared/lib/errors.js';
+import { ERROR_CODES } from './shared/error-codes.js';
 import { adminRoutes } from './modules/admin/routes.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { botApiRoutes } from './modules/bots/api.js';
@@ -64,8 +65,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     timeWindow: '1 minute',
     errorResponseBuilder: () => ({
       error: {
-        code: 'TOO_MANY_REQUESTS',
-        message: 'Too many requests. Please try again shortly.',
+        code: ERROR_CODES.TOO_MANY_REQUESTS,
       },
     }),
   });
@@ -73,15 +73,14 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof HttpError) {
       return reply.status(error.statusCode).send({
-        error: { code: error.code, message: error.message, details: error.details },
+        error: { code: error.code, details: error.details },
       });
     }
 
     if (error instanceof ZodError) {
       return reply.status(400).send({
         error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Invalid request body or parameters',
+          code: ERROR_CODES.VALIDATION_ERROR,
           details: error.issues.map((issue) => ({
             path: issue.path.join('.') || null,
             message: issue.message,
@@ -94,8 +93,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     if (httpish.statusCode && httpish.statusCode < 500) {
       return reply.status(httpish.statusCode).send({
         error: {
-          code: httpish.code ?? 'ERROR',
-          message: httpish.message ?? 'Request failed',
+          code: httpish.code ?? ERROR_CODES.ERROR,
         },
       });
     }
@@ -104,13 +102,13 @@ export async function buildApp(): Promise<FastifyInstance> {
     const failure = error as Error;
     request.log.error({ err: { message: failure.message, stack: failure.stack } }, 'unhandled request error');
     return reply.status(500).send({
-      error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. Please try again.' },
+      error: { code: ERROR_CODES.INTERNAL_ERROR },
     });
   });
 
   app.setNotFoundHandler((request, reply) =>
     reply.status(404).send({
-      error: { code: 'NOT_FOUND', message: `Route ${request.method} ${request.url} not found` },
+      error: { code: ERROR_CODES.NOT_FOUND },
     }),
   );
 

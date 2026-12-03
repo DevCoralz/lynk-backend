@@ -13,6 +13,7 @@ import {
 } from './schemas.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { HttpError, badRequest, forbidden, notFound } from '../../shared/lib/errors.js';
+import { ERROR_CODES } from '../../shared/error-codes.js';
 import { CHAT_USER_COLUMNS, serializeChatUser } from '../../shared/lib/user.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
@@ -391,8 +392,8 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
 
     await assertParticipant(user_id, msg.conversation_id);
 
-    if (msg.opened_at) throw new HttpError(410, 'GONE', 'This view-once message has already been opened');
-    if (!msg.media_id) throw new HttpError(410, 'GONE', 'This view-once message is no longer available');
+    if (msg.opened_at) throw new HttpError(410, ERROR_CODES.GONE, 'This view-once message has already been opened');
+    if (!msg.media_id) throw new HttpError(410, ERROR_CODES.GONE, 'This view-once message is no longer available');
 
     const mediaId = msg.media_id as string;
     const { row, data } = await downloadMedia(user_id, mediaId);
@@ -406,7 +407,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
       );
       return rowCount;
     });
-    if (!updated) throw new HttpError(410, 'GONE', 'This view-once message has already been opened');
+    if (!updated) throw new HttpError(410, ERROR_CODES.GONE, 'This view-once message has already been opened');
 
     // Best-effort delete of the backing file.
     try {
@@ -437,7 +438,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
     const msg = rows[0];
     if (!msg || !msg.view_once_text) throw notFound('Message not found');
     await assertParticipant(user_id, msg.conversation_id);
-    if (msg.opened_at) throw new HttpError(410, 'GONE', 'Already opened');
+    if (msg.opened_at) throw new HttpError(410, ERROR_CODES.GONE, 'Already opened');
     if (msg.sender_id === user_id) {
       // sender can read their own
     }
@@ -448,7 +449,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
       );
       return rowCount;
     });
-    if (!updated) throw new HttpError(410, 'GONE', 'Already opened');
+    if (!updated) throw new HttpError(410, ERROR_CODES.GONE, 'Already opened');
     emitToUser(msg.sender_id, 'message:opened', { message_id: params.message_id, conversation_id: msg.conversation_id });
     return reply.send({ text: msg.text });
   });
