@@ -8,7 +8,7 @@ import { systemPool, withUser } from '../../shared/db/pool.js';
 import { badRequest, forbidden, notFound } from '../../shared/lib/errors.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
-import { isBlockedEither } from '../../shared/visibility.js';
+import { isBlockedEither, isContact } from '../../shared/visibility.js';
 
 /** Whether `userId` may view `status` (author always may). */
 async function canView(status: { author_id: string; expires_at: string | Date; audience: string; audience_ids: string[] | null }, userId: string): Promise<boolean> {
@@ -16,7 +16,7 @@ async function canView(status: { author_id: string; expires_at: string | Date; a
   if (await isBlockedEither(userId, status.author_id)) return false;
   if (new Date(status.expires_at).getTime() <= Date.now()) return false;
   const ids = status.audience_ids ?? [];
-  if (status.audience === 'contacts') return true;
+  if (status.audience === 'contacts') return await isContact(status.author_id, userId);
   if (status.audience === 'contacts_except') return !ids.includes(userId);
   if (status.audience === 'selected') return ids.includes(userId);
   return false;
@@ -66,9 +66,13 @@ export async function statusRoutes(app: FastifyInstance): Promise<void> {
                WHERE (b.blocker_id = s.author_id AND b.blocked_id = $1)
                   OR (b.blocker_id = $1 AND b.blocked_id = s.author_id)
              )
-         AND (s.audience = 'contacts'
-              OR (s.audience = 'contacts_except' AND NOT ($1 = ANY(s.audience_ids)))
-              OR (s.audience = 'selected' AND $1 = ANY(s.audience_ids)))
+         AND (
+               (s.audience = 'contacts' AND EXISTS (
+                 SELECT 1 FROM contacts c WHERE c.owner_id = s.author_id AND c.contact_user_id = $1
+               ))
+            OR (s.audience = 'contacts_except' AND NOT ($1 = ANY(s.audience_ids)))
+            OR (s.audience = 'selected' AND $1 = ANY(s.audience_ids))
+         )
        ORDER BY s.created_at DESC LIMIT 100`,
       [user_id],
     );
