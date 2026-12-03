@@ -121,15 +121,25 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
       const { rows: f } = await systemPool.query('SELECT 1 FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [params.id, user_id]);
       if (!f[0]) throw forbidden('You do not have access to this channel');
     }
-    const body = z.object({ muted_until: z.string().datetime().nullable().optional() }).parse(request.body);
+    const body = z.object({ muted_until: z.string().datetime().nullable().optional(), comments_enabled: z.boolean().optional() }).parse(request.body);
     await withUser(user_id, (client) =>
       client.query('INSERT INTO channel_settings (user_id, channel_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [user_id, params.id]),
     );
-    if (body.muted_until === undefined) throw badRequest('No fields');
-    const { rows } = await withUser(user_id, (client) =>
-      client.query(`UPDATE channel_settings SET muted_until=$1, updated_at=now() WHERE user_id=$2 AND channel_id=$3 RETURNING *`,
-        [body.muted_until, user_id, params.id]),
-    );
-    return reply.send({ settings: rows[0] });
+    const sets: string[] = []; const vals: unknown[] = [];
+    if (body.muted_until !== undefined) { vals.push(body.muted_until); sets.push(`muted_until=$${vals.length}`); }
+    if (sets.length) {
+      vals.push(user_id); vals.push(params.id);
+      await withUser(user_id, (client) =>
+        client.query(`UPDATE channel_settings SET ${sets.join(',')}, updated_at=now() WHERE user_id=$${vals.length-1} AND channel_id=$${vals.length} RETURNING *`, vals),
+      );
+    }
+    if (body.comments_enabled !== undefined) {
+      const { rows: perm } = await systemPool.query('SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [params.id, user_id]);
+      if (!perm[0] || !['owner','admin'].includes(perm[0].role)) throw forbidden();
+      await systemPool.query('UPDATE channels SET comments_enabled=$2, updated_at=now() WHERE id=$1', [params.id, body.comments_enabled]);
+    }
+    if (body.muted_until === undefined && body.comments_enabled === undefined) throw badRequest('No fields');
+    const { rows } = await systemPool.query('SELECT * FROM channel_settings WHERE user_id=$1 AND channel_id=$2', [user_id, params.id]);
+    return reply.send({ settings: rows[0] ?? null });
   });
 }

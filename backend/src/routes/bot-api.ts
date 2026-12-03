@@ -28,7 +28,7 @@ import { botApiLimiter, enforceLimit, uploadLimiter } from '../services/rate-lim
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const MESSAGE_COLUMNS =
-  'id, conversation_id, sender_id, text, media_id, created_at, deleted_at, reply_markup';
+  'id, conversation_id, sender_id, text, media_id, sticker_id, view_once, view_once_text, opened_at, created_at, deleted_at, reply_markup';
 
 function botError(status: number, description: string) {
   return { ok: false as const, error_code: status, description };
@@ -72,7 +72,7 @@ async function resolveChat(bot: BotRow, raw: unknown): Promise<string> {
 type SerializedMessage = {
   message_id: string;
   conversation_id: string;
-  text: string;
+  text: string | null;
   media_id: string | null;
   created_at: Date | string;
   reply_markup: unknown;

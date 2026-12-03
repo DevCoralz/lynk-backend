@@ -31,7 +31,9 @@ const createSchema = z.object({ other_user_id: z.string().uuid('other_user_id mu
 const messageSchema = z.object({
   text: messageTextSchema.optional().default(''),
   media_id: z.string().uuid('Invalid media id').optional(),
+  sticker_id: z.string().uuid('Invalid sticker id').optional(),
   view_once: z.boolean().optional().default(false),
+  view_once_text: z.boolean().optional().default(false),
 });
 const historySchema = z.object({
   cursor: z.string().uuid('cursor must be a message id').optional(),
@@ -264,7 +266,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
       throw badRequest('Message text or media is required');
     }
     enforceLimit(messageLimiter, user_id, 'You are sending messages too quickly');
-    const message = await sendMessage(user_id, params.conversation_id, text, body.media_id ?? null, null, body.view_once ?? false);
+    const message = await sendMessage(user_id, params.conversation_id, text, body.media_id ?? null, null, body.view_once ?? false, body.view_once_text ?? false, body.sticker_id ?? null);
 
     return reply.status(201).send({ message });
   });
@@ -303,7 +305,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
     });
 
     return reply.send({
-      messages: rows.map((row) => serializeMessage(row)),
+      messages: rows.map((row) => serializeMessage(row, user_id)),
       next_cursor: rows.length === query.limit ? rows[rows.length - 1].id : null,
       has_more: rows.length === query.limit,
     });
@@ -430,6 +432,33 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
     return reply.send(data);
   });
 
+  // ------------------------------------------------------- open view-once text
+  app.post('/messages/:message_id/open', async (request, reply) => {
+    const { user_id } = currentUser(request);
+    const params = z.object({ message_id: messageIdSchema }).parse(request.params);
+    const { rows } = await systemPool.query(
+      `SELECT id, conversation_id, sender_id, text, view_once_text, opened_at FROM messages WHERE id = $1`,
+      [params.message_id],
+    );
+    const msg = rows[0];
+    if (!msg || !msg.view_once_text) throw notFound('Message not found');
+    await assertParticipant(user_id, msg.conversation_id);
+    if (msg.opened_at) throw new HttpError(410, 'GONE', 'Already opened');
+    if (msg.sender_id === user_id) {
+      // sender can read their own
+    }
+    const updated = await withUser(user_id, async (client) => {
+      const { rowCount } = await client.query(
+        `UPDATE messages SET opened_at = now() WHERE id = $1 AND opened_at IS NULL`,
+        [params.message_id],
+      );
+      return rowCount;
+    });
+    if (!updated) throw new HttpError(410, 'GONE', 'Already opened');
+    emitToUser(msg.sender_id, 'message:opened', { message_id: params.message_id, conversation_id: msg.conversation_id });
+    return reply.send({ text: msg.text });
+  });
+
   // ------------------------------------------------------- forward message
   app.post('/messages/:message_id/forward', async (request, reply) => {
     const { user_id } = currentUser(request);
@@ -442,7 +471,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
     );
     const src = rows[0];
     if (!src) throw notFound('Message not found');
-    if (src.view_once) throw badRequest('Cannot forward a view-once message');
+    if (src.view_once || src.view_once_text) throw badRequest('Cannot forward a view-once message');
 
     await assertParticipant(user_id, body.conversation_id);
 

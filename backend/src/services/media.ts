@@ -187,6 +187,7 @@ export async function uploadMedia(
   data: Buffer,
   fileName: string,
   mimeType: string,
+  editedFrom?: string,
 ): Promise<MediaRow> {
   mimeType = normalizeMime(mimeType);
   if (!data.length) throw badRequest('File is empty');
@@ -201,10 +202,10 @@ export async function uploadMedia(
 
   return withUser(userId, async (client) => {
     const { rows } = await client.query(
-      `INSERT INTO media (uploader_id, telegram_message_id, file_name, mime_type, size_bytes, kind)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO media (uploader_id, telegram_message_id, file_name, mime_type, size_bytes, kind, edited_from)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING ${MEDIA_COLUMNS}`,
-      [userId, telegramMessageId.toString(), fileName, mimeType, data.length, kindFromMime(mimeType)],
+      [userId, telegramMessageId.toString(), fileName, mimeType, data.length, kindFromMime(mimeType), editedFrom || null],
     );
     return rows[0] as MediaRow;
   });

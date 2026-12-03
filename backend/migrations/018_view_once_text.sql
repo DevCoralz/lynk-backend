@@ -1,0 +1,1 @@
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS view_once_text BOOLEAN NOT NULL DEFAULT false;

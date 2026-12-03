@@ -10,7 +10,6 @@ import { isTelegramConfigured } from '../services/telegram.js';
 
 const mediaIdSchema = z.string().uuid('Not a valid media id');
 
-/** Media endpoints fail fast when storage is not configured. */
 function requireStorage(): void {
   if (!isTelegramConfigured()) {
     throw new HttpError(503, 'TELEGRAM_NOT_CONFIGURED', 'Media storage is not configured');
@@ -21,13 +20,24 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authMiddleware);
   app.addHook('preHandler', requireProfileSetup);
 
-  // ------------------------------------------------------------- upload
   app.post('/media/upload', async (request, reply) => {
     const { user_id } = currentUser(request);
     requireStorage();
     enforceLimit(uploadLimiter, user_id, 'You are uploading files too quickly');
 
-    const file = await request.file();
+    let file: any = null;
+    const fields: Record<string, string> = {};
+    const parts = request.parts();
+    for await (const part of parts) {
+      if (part.type === 'file') {
+        if (!file) file = part;
+        else {
+          for await (const _ of part.file) { /* drain */ }
+        }
+      } else {
+        fields[part.fieldname] = String(part.value);
+      }
+    }
     if (!file) throw badRequest('No file provided');
 
     const mimeType = normalizeMime(file.mimetype);
@@ -45,7 +55,8 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
     if (data.length > config.mediaMaxBytes) throw badRequest('File exceeds size limit');
 
     const fileName = file.filename || 'upload';
-    const media = await uploadMedia(user_id, data, fileName, mimeType);
+    const editedFrom = fields.edited_from;
+    const media = await uploadMedia(user_id, data, fileName, mimeType, editedFrom);
 
     return reply.status(201).send({
       media: {
@@ -59,7 +70,6 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
-  // ------------------------------------------------------------- download
   app.get('/media/:media_id', async (request, reply) => {
     requireStorage();
     const { user_id } = currentUser(request);
@@ -69,11 +79,23 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
 
     reply.header('Content-Type', row.mime_type);
     reply.header('Content-Length', data.length);
-    reply.header('Content-Disposition', `inline; filename="${sanitizeFileName(row.file_name)}"`);
+    reply.header('Content-Disposition', `inline; filename=\"${sanitizeFileName(row.file_name)}\"`);
     return reply.send(data);
   });
 
-  // ------------------------------------------------------------- delete
+  // Thumbnail: fallback to original bytes (no image lib available).
+  app.get('/media/:media_id/thumbnail', async (request, reply) => {
+    requireStorage();
+    const { user_id } = currentUser(request);
+    const params = z.object({ media_id: mediaIdSchema }).parse(request.params);
+
+    const { row, data } = await downloadMedia(user_id, params.media_id);
+
+    reply.header('Content-Type', row.mime_type);
+    reply.header('Content-Length', data.length);
+    return reply.send(data);
+  });
+
   app.delete('/media/:media_id', async (request, reply) => {
     requireStorage();
     const { user_id } = currentUser(request);

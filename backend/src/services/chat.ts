@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { withUser } from '../db/pool.js';
+import { systemPool, withUser } from '../db/pool.js';
 import { badRequest, forbidden } from '../lib/errors.js';
 import { emitToConversation } from '../realtime/hub.js';
 import { enqueueMessageUpdate } from './bot-updates.js';
@@ -22,9 +22,11 @@ export type ChatMessage = {
   id: string;
   conversation_id: string;
   sender_id: string;
-  text: string;
+  text: string | null;
   media_id: string | null;
+  sticker_id: string | null;
   view_once: boolean;
+  view_once_text: boolean;
   opened_at: Date | null;
   created_at: Date;
   deleted: boolean;
@@ -37,21 +39,29 @@ export type MessageRow = {
   sender_id: string;
   text: string;
   media_id: string | null;
+  sticker_id: string | null;
   view_once: boolean;
+  view_once_text: boolean;
   opened_at: Date | null;
   created_at: Date;
   deleted_at: Date | null;
   reply_markup: unknown;
 };
 
-export function serializeMessage(row: MessageRow) {
+export function serializeMessage(row: MessageRow, viewerId?: string) {
+  let text: string | null = row.text;
+  if (row.view_once_text && !row.opened_at && row.sender_id !== viewerId) {
+    text = null;
+  }
   return {
     message_id: row.id,
     conversation_id: row.conversation_id,
     sender_id: row.sender_id,
-    text: row.text,
+    text,
     media_id: row.media_id ?? null,
+    sticker_id: row.sticker_id ?? null,
     view_once: Boolean(row.view_once),
+    view_once_text: Boolean(row.view_once_text),
     opened_at: row.opened_at ?? null,
     created_at: row.created_at,
     deleted: Boolean(row.deleted_at),
@@ -60,7 +70,7 @@ export function serializeMessage(row: MessageRow) {
 }
 
 const MESSAGE_COLUMNS =
-  'id, conversation_id, sender_id, text, media_id, view_once, opened_at, created_at, deleted_at, reply_markup';
+  'id, conversation_id, sender_id, text, media_id, sticker_id, view_once, view_once_text, opened_at, created_at, deleted_at, reply_markup';
 
 /** 403 unless the user has a live (not hidden) participant row. */
 export async function assertParticipant(userId: string, conversationId: string) {
@@ -89,13 +99,18 @@ export async function sendMessage(
   mediaId: string | null = null,
   replyMarkup: unknown = null,
   viewOnce: boolean = false,
+  viewOnceText: boolean = false,
+  stickerId: string | null = null,
 ) {
   const text = sanitizeText(rawText);
-  if (!text && !mediaId) {
-    throw badRequest('Message text or media is required');
+  if (!text && !mediaId && !stickerId) {
+    throw badRequest('Message text, media, or sticker is required');
   }
   if (viewOnce && !mediaId) {
     throw badRequest('view_once requires media');
+  }
+  if (viewOnceText && !text) {
+    throw badRequest('view_once_text requires text');
   }
 
   await assertParticipant(userId, conversationId);
@@ -108,12 +123,17 @@ export async function sendMessage(
     if (!rows[0]) throw badRequest('Invalid media id');
   }
 
+  if (stickerId) {
+    const { rows } = await systemPool.query('SELECT id FROM stickers WHERE id = $1', [stickerId]);
+    if (!rows[0]) throw badRequest('Invalid sticker id');
+  }
+
   const row = await withUser(userId, async (client) => {
     const { rows } = await client.query(
-      `INSERT INTO messages (conversation_id, sender_id, text, media_id, reply_markup, view_once)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO messages (conversation_id, sender_id, text, media_id, sticker_id, reply_markup, view_once, view_once_text)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING ${MESSAGE_COLUMNS}`,
-      [conversationId, userId, text, mediaId, replyMarkup ? JSON.stringify(replyMarkup) : null, viewOnce],
+      [conversationId, userId, text, mediaId, stickerId, replyMarkup ? JSON.stringify(replyMarkup) : null, viewOnce, viewOnceText],
     );
     const message = rows[0];
     // The conversation list sorts on this, so keep it in the same transaction.
