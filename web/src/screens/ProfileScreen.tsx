@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import type { Self } from '../api';
 import { Avatar } from '../Avatar';
-import { LogOutIcon, MoonIcon, SunIcon } from '../icons';
+import { LogOutIcon, MoonIcon, ShareIcon, SunIcon, UserIcon } from '../icons';
 import { applyTheme, readTheme, type Theme } from '../theme';
 
 type Props = { user: Self; onSignOut(): void };
 
+// Local icon (share) added below via icons? Use a simple inline if missing.
 export function ProfileScreen({ user, onSignOut }: Props) {
   const [theme, setTheme] = useState<Theme>(() => readTheme());
 
@@ -22,6 +23,16 @@ export function ProfileScreen({ user, onSignOut }: Props) {
         <div className="profile-name">{user.name}</div>
         <div className="profile-username">@{user.username ?? 'lynk'}</div>
         {user.bio ? <div className="profile-bio">{user.bio}</div> : null}
+        <div className="profile-actions">
+          <button type="button" className="profile-action-btn" disabled>
+            <UserIcon size={16} />
+            <span>Edit profile</span>
+          </button>
+          <button type="button" className="profile-action-btn secondary" disabled>
+            <ShareIcon size={16} />
+            <span>Share</span>
+          </button>
+        </div>
       </div>
 
       <div className="settings-list">
@@ -32,6 +43,24 @@ export function ProfileScreen({ user, onSignOut }: Props) {
             <div className="settings-sub">{theme === 'dark' ? 'Dark theme' : 'Light theme'}</div>
           </span>
           <span className={`toggle ${theme === 'light' ? 'on' : ''}`} aria-hidden />
+        </div>
+
+        <div className="settings-row" role="button" tabIndex={0}>
+          <span className="settings-icon"><UserIcon /></span>
+          <span className="settings-body">
+            <div className="settings-title">Privacy</div>
+            <div className="settings-sub">Last seen, profile photo, read receipts</div>
+          </span>
+          <span className="settings-trail">›</span>
+        </div>
+
+        <div className="settings-row" role="button" tabIndex={0}>
+          <span className="settings-icon"><ShareIcon /></span>
+          <span className="settings-body">
+            <div className="settings-title">Linked devices</div>
+            <div className="settings-sub">Manage active sessions</div>
+          </span>
+          <span className="settings-trail">›</span>
         </div>
 
         <div className="settings-row" onClick={onSignOut} role="button" tabIndex={0}>
