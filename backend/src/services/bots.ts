@@ -3,6 +3,8 @@ import { systemPool, withUser } from '../db/pool.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { hashPassword } from '../lib/password.js';
 import { sha256 } from '../lib/tokens.js';
+import { isIP } from 'node:net';
+import dns from 'node:dns/promises';
 
 export type BotCommand = { command: string; description: string };
 
@@ -312,16 +314,59 @@ export function normalizeReplyMarkup(value: unknown): InlineKeyboard | null {
   return { inline_keyboard: keyboard };
 }
 
-/** Only https webhooks, except loopback during development and tests. */
-export function isValidWebhookUrl(value: string): boolean {
+function isPrivateIp(ip: string): boolean {
+  // Loopback is allowed (tests + local dev).
+  if (ip === '127.0.0.1' || ip === '::1' || ip === 'localhost') return false;
+  // IPv4
+  const v4 = ip.match(/^\d+\.\d+\.\d+\.\d+$/);
+  if (v4) {
+    const parts = ip.split('.').map(Number);
+    const a = parts[0] ?? 0;
+    const b = parts[1] ?? 0;
+    if (a === 10) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 169 && parts[1] === 254) return true; // link-local / metadata
+    if (a === 127) return true; // loopback handled above, but keep safe
+    if (a === 0) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    return false;
+  }
+  // IPv6 unique local / link-local
+  const lower = ip.toLowerCase();
+  if (lower.startsWith('fc') || lower.startsWith('fd')) return true;
+  if (lower.startsWith('fe80')) return true;
+  return false;
+}
+
+/** Only https webhooks; resolves hostname and rejects private/internal ranges. */
+export async function isValidWebhookUrl(value: string): Promise<boolean> {
   let url: URL;
   try {
     url = new URL(value);
   } catch {
     return false;
   }
-  const loopback = ['127.0.0.1', 'localhost', '::1'].includes(url.hostname);
-  return url.protocol === 'https:' || (url.protocol === 'http:' && loopback);
+  const loopbackHosts = ['127.0.0.1', 'localhost', '::1'];
+  const isLoopback = loopbackHosts.includes(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopback)) return false;
+  if (isLoopback) return true;
+
+  // Resolve hostname to IPs and reject private/internal ranges.
+  const host = url.hostname;
+  let addresses: string[];
+  if (isIP(host)) {
+    addresses = [host];
+  } else {
+    try {
+      const resolved = await dns.lookup(host, { all: true });
+      addresses = resolved.map((r) => r.address);
+    } catch {
+      return false;
+    }
+  }
+  if (addresses.length === 0) return false;
+  return addresses.every((ip) => !isPrivateIp(ip));
 }
 
 export function serializeBotUser(bot: BotRow) {

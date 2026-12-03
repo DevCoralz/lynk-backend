@@ -21,7 +21,7 @@ import {
   setWebhook,
 } from '../services/bot-updates.js';
 import { serializeMessage, sendMessage, type MessageRow } from '../services/chat.js';
-import { downloadMedia, uploadMedia, isAllowedMime } from '../services/media.js';
+import { downloadMedia, uploadMedia, isAllowedMime, sanitizeFileName } from '../services/media.js';
 import { isTelegramConfigured } from '../services/telegram.js';
 import { botApiLimiter, enforceLimit, uploadLimiter } from '../services/rate-limit.js';
 
@@ -162,7 +162,7 @@ const handlers: Record<string, Handler> = {
       })
       .parse(payload);
 
-    if (!isValidWebhookUrl(body.url)) {
+    if (!(await isValidWebhookUrl(body.url))) {
       throw badRequest('Webhooks need an https URL (http is allowed on localhost)');
     }
 
@@ -470,7 +470,7 @@ export async function botApiRoutes(app: FastifyInstance): Promise<void> {
       const { row, data } = await downloadMedia(bot.user_id, mediaId);
       reply.header('Content-Type', row.mime_type);
       reply.header('Content-Length', data.length);
-      reply.header('Content-Disposition', `inline; filename="${row.file_name}"`);
+      reply.header('Content-Disposition', `inline; filename="${sanitizeFileName(row.file_name)}"`);
       return reply.send(data);
     } catch (error) {
       if (error instanceof HttpError) {

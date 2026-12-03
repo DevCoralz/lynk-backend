@@ -86,7 +86,7 @@ export async function botRoutes(app: FastifyInstance): Promise<void> {
     const commands = body.commands === undefined ? undefined : normalizeCommands(body.commands);
 
     if (body.webhookUrl !== undefined && body.webhookUrl !== null) {
-      if (!isValidWebhookUrl(body.webhookUrl)) {
+      if (!(await isValidWebhookUrl(body.webhookUrl))) {
         throw badRequest('Webhooks need an https URL (http is allowed on localhost)');
       }
     }

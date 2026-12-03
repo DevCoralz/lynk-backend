@@ -4,7 +4,7 @@ import { config } from '../config.js';
 import { HttpError, badRequest } from '../lib/errors.js';
 import { authMiddleware, currentUser } from '../middleware/auth.js';
 import { requireProfileSetup } from '../middleware/profile.js';
-import { downloadMedia, uploadMedia, deleteMedia, isAllowedMime } from '../services/media.js';
+import { downloadMedia, uploadMedia, deleteMedia, isAllowedMime, sanitizeFileName } from '../services/media.js';
 import { enforceLimit, uploadLimiter } from '../services/rate-limit.js';
 import { isTelegramConfigured } from '../services/telegram.js';
 
@@ -68,7 +68,7 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
 
     reply.header('Content-Type', row.mime_type);
     reply.header('Content-Length', data.length);
-    reply.header('Content-Disposition', `inline; filename="${row.file_name}"`);
+    reply.header('Content-Disposition', `inline; filename="${sanitizeFileName(row.file_name)}"`);
     return reply.send(data);
   });
 

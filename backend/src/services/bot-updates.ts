@@ -60,6 +60,7 @@ async function deliverWebhook(bot: BotRow, updateId: string, payload: unknown): 
         headers,
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(UPDATE_TIMEOUT_MS),
+        redirect: 'error',
       });
 
       if (response.ok) {

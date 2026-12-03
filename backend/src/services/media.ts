@@ -33,7 +33,13 @@ export function kindFromMime(mime: string): string {
   return 'document';
 }
 
+export function sanitizeFileName(name: string): string {
+  return name.replace(/[\r\n"\\]/g, '_').replace(/[^\x20-\x7e]/g, '_');
+}
+
 export function isAllowedMime(mime: string): boolean {
+  // SVG can carry script; never accept it as an image.
+  if (mime === 'image/svg+xml') return false;
   if (ALLOWED_MIME_PREFIXES.some((p) => mime.startsWith(p))) return true;
   return ALLOWED_MIME_EXACT.has(mime);
 }
