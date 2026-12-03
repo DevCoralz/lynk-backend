@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { systemPool, withUser } from '../db/pool.js';
-import { badRequest, forbidden, notFound } from '../lib/errors.js';
+import { HttpError, badRequest, forbidden, notFound } from '../lib/errors.js';
 import { CHAT_USER_COLUMNS, serializeChatUser } from '../lib/user.js';
 import { authMiddleware, currentUser } from '../middleware/auth.js';
 import { requireProfileSetup } from '../middleware/profile.js';
@@ -14,6 +14,9 @@ import {
   sendMessage,
   serializeMessage,
 } from '../services/chat.js';
+import { downloadMedia, sanitizeFileName } from '../services/media.js';
+import { deleteFromChannel } from '../services/telegram.js';
+import { emitToUser } from '../realtime/hub.js';
 import { enqueueCallbackQuery } from '../services/bot-updates.js';
 import {
   conversationLimiter,
@@ -28,6 +31,7 @@ const createSchema = z.object({ other_user_id: z.string().uuid('other_user_id mu
 const messageSchema = z.object({
   text: messageTextSchema.optional().default(''),
   media_id: z.string().uuid('Invalid media id').optional(),
+  view_once: z.boolean().optional().default(false),
 });
 const historySchema = z.object({
   cursor: z.string().uuid('cursor must be a message id').optional(),
@@ -35,7 +39,7 @@ const historySchema = z.object({
 });
 
 const MESSAGE_COLUMNS =
-  'id, conversation_id, sender_id, text, media_id, created_at, deleted_at, reply_markup';
+  'id, conversation_id, sender_id, text, media_id, view_once, opened_at, created_at, deleted_at, reply_markup';
 
 export async function conversationRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authMiddleware);
@@ -260,7 +264,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
       throw badRequest('Message text or media is required');
     }
     enforceLimit(messageLimiter, user_id, 'You are sending messages too quickly');
-    const message = await sendMessage(user_id, params.conversation_id, text, body.media_id ?? null);
+    const message = await sendMessage(user_id, params.conversation_id, text, body.media_id ?? null, null, body.view_once ?? false);
 
     return reply.status(201).send({ message });
   });
@@ -374,5 +378,75 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
     }
 
     return reply.send({ message_id: params.message_id, deleted: true });
+  });
+
+  // ------------------------------------------------------- view-once media fetch
+  app.get('/messages/:message_id/view-once', async (request, reply) => {
+    const { user_id } = currentUser(request);
+    const params = z.object({ message_id: messageIdSchema }).parse(request.params);
+
+    const { rows } = await systemPool.query(
+      `SELECT id, conversation_id, sender_id, media_id, view_once, opened_at
+       FROM messages WHERE id = $1`,
+      [params.message_id],
+    );
+    const msg = rows[0];
+    if (!msg || !msg.view_once) throw notFound('Message not found');
+
+    await assertParticipant(user_id, msg.conversation_id);
+
+    if (msg.opened_at) throw new HttpError(410, 'GONE', 'This view-once message has already been opened');
+    if (!msg.media_id) throw new HttpError(410, 'GONE', 'This view-once message is no longer available');
+
+    const mediaId = msg.media_id as string;
+    const { row, data } = await downloadMedia(user_id, mediaId);
+
+    // Atomically stamp opened_at; if a concurrent request won, reject.
+    const updated = await withUser(user_id, async (client) => {
+      const { rowCount } = await client.query(
+        `UPDATE messages SET opened_at = now(), media_id = NULL
+         WHERE id = $1 AND opened_at IS NULL`,
+        [params.message_id],
+      );
+      return rowCount;
+    });
+    if (!updated) throw new HttpError(410, 'GONE', 'This view-once message has already been opened');
+
+    // Best-effort delete of the backing file.
+    try {
+      await deleteFromChannel(BigInt(row.telegram_message_id));
+    } catch {
+      // ignore
+    }
+
+    emitToUser(msg.sender_id, 'message:opened', {
+      message_id: params.message_id,
+      conversation_id: msg.conversation_id,
+    });
+
+    reply.header('Content-Type', row.mime_type);
+    reply.header('Content-Length', data.length);
+    reply.header('Content-Disposition', `inline; filename="${sanitizeFileName(row.file_name)}"`);
+    return reply.send(data);
+  });
+
+  // ------------------------------------------------------- forward message
+  app.post('/messages/:message_id/forward', async (request, reply) => {
+    const { user_id } = currentUser(request);
+    const params = z.object({ message_id: messageIdSchema }).parse(request.params);
+    const body = z.object({ conversation_id: conversationIdSchema }).parse(request.body);
+
+    const { rows } = await systemPool.query(
+      `SELECT id, conversation_id, sender_id, text, media_id, view_once FROM messages WHERE id = $1`,
+      [params.message_id],
+    );
+    const src = rows[0];
+    if (!src) throw notFound('Message not found');
+    if (src.view_once) throw badRequest('Cannot forward a view-once message');
+
+    await assertParticipant(user_id, body.conversation_id);
+
+    const message = await sendMessage(user_id, body.conversation_id, src.text ?? '', null);
+    return reply.status(201).send({ message });
   });
 }

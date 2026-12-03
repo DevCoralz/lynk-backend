@@ -202,6 +202,13 @@ export async function downloadMedia(userId: string, mediaId: string): Promise<{ 
 
   if (!rows[0]) throw notFound('Media not found');
 
+  // view-once media is never served through the regular media route.
+  const { rows: vo } = await systemPool.query(
+    `SELECT 1 FROM messages WHERE media_id = $1 AND view_once = true LIMIT 1`,
+    [mediaId],
+  );
+  if (vo.length) throw notFound('Media not found');
+
   const row = rows[0] as MediaRow;
   const data = await downloadFromChannel(BigInt(row.telegram_message_id));
   return { row, data };

@@ -9,6 +9,7 @@ import { HttpError } from './lib/errors.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { botApiRoutes } from './routes/bot-api.js';
+import { botAutomationRoutes } from './routes/bot-automation.js';
 import { botRoutes } from './routes/bots.js';
 import { channelRoutes } from './routes/channels.js';
 import { conversationRoutes } from './routes/conversations.js';
@@ -17,6 +18,7 @@ import { mediaRoutes } from './routes/media.js';
 import { settingsRoutes } from './routes/settings.js';
 import { statusRoutes } from './routes/status.js';
 import { userRoutes } from './routes/users.js';
+import { walletRoutes, adminWalletRoutes, chainWebhookRoutes } from './routes/wallets.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -132,8 +134,12 @@ export async function buildApp(): Promise<FastifyInstance> {
       await api.register(groupRoutes);
       await api.register(mediaRoutes);
       await api.register(botRoutes);
+      await api.register(botAutomationRoutes);
       await api.register(botApiRoutes);
       await api.register(adminRoutes);
+      await api.register(walletRoutes);
+      await api.register(adminWalletRoutes);
+      await api.register(chainWebhookRoutes);
     },
     { prefix: '/api/v1' },
   );

@@ -22,6 +22,9 @@ export const botApiLimiter = createLimiter({ limit: 120, windowMs: 60_000 });
 /** Creating bots: 5 per hour per user. */
 export const botCreateLimiter = createLimiter({ limit: 5, windowMs: 3_600_000 });
 
+/** Wallet sends: 10 per hour per wallet. */
+export const walletSendLimiter = createLimiter({ limit: 10, windowMs: 3_600_000 });
+
 export function enforceLimit(check: (key: string) => boolean, key: string, message: string): void {
   if (!check(key)) {
     throw new HttpError(429, 'TOO_MANY_REQUESTS', message);

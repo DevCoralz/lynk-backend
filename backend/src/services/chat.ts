@@ -24,6 +24,8 @@ export type ChatMessage = {
   sender_id: string;
   text: string;
   media_id: string | null;
+  view_once: boolean;
+  opened_at: Date | null;
   created_at: Date;
   deleted: boolean;
   reply_markup: unknown;
@@ -35,6 +37,8 @@ export type MessageRow = {
   sender_id: string;
   text: string;
   media_id: string | null;
+  view_once: boolean;
+  opened_at: Date | null;
   created_at: Date;
   deleted_at: Date | null;
   reply_markup: unknown;
@@ -47,6 +51,8 @@ export function serializeMessage(row: MessageRow) {
     sender_id: row.sender_id,
     text: row.text,
     media_id: row.media_id ?? null,
+    view_once: Boolean(row.view_once),
+    opened_at: row.opened_at ?? null,
     created_at: row.created_at,
     deleted: Boolean(row.deleted_at),
     reply_markup: row.reply_markup ?? null,
@@ -54,7 +60,7 @@ export function serializeMessage(row: MessageRow) {
 }
 
 const MESSAGE_COLUMNS =
-  'id, conversation_id, sender_id, text, media_id, created_at, deleted_at, reply_markup';
+  'id, conversation_id, sender_id, text, media_id, view_once, opened_at, created_at, deleted_at, reply_markup';
 
 /** 403 unless the user has a live (not hidden) participant row. */
 export async function assertParticipant(userId: string, conversationId: string) {
@@ -82,10 +88,14 @@ export async function sendMessage(
   rawText: string,
   mediaId: string | null = null,
   replyMarkup: unknown = null,
+  viewOnce: boolean = false,
 ) {
   const text = sanitizeText(rawText);
   if (!text && !mediaId) {
     throw badRequest('Message text or media is required');
+  }
+  if (viewOnce && !mediaId) {
+    throw badRequest('view_once requires media');
   }
 
   await assertParticipant(userId, conversationId);
@@ -100,10 +110,10 @@ export async function sendMessage(
 
   const row = await withUser(userId, async (client) => {
     const { rows } = await client.query(
-      `INSERT INTO messages (conversation_id, sender_id, text, media_id, reply_markup)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO messages (conversation_id, sender_id, text, media_id, reply_markup, view_once)
+       VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING ${MESSAGE_COLUMNS}`,
-      [conversationId, userId, text, mediaId, replyMarkup ? JSON.stringify(replyMarkup) : null],
+      [conversationId, userId, text, mediaId, replyMarkup ? JSON.stringify(replyMarkup) : null, viewOnce],
     );
     const message = rows[0];
     // The conversation list sorts on this, so keep it in the same transaction.
