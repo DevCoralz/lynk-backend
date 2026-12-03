@@ -12,7 +12,7 @@ import {
 } from './schemas.js';
 import { config } from '../../shared/config.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
-import { badRequest, conflict, unauthorized } from '../../shared/lib/errors.js';
+import { badRequest, conflict, tooManyRequests, unauthorized } from '../../shared/lib/errors.js';
 import { hashPassword, verifyPassword } from '../../shared/lib/password.js';
 import {
   createRefreshToken,
@@ -186,15 +186,49 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       const body = loginSchema.parse(request.body);
 
       const { rows } = await systemPool.query(
-        `SELECT ${SELF_COLUMNS}, password_hash
+        `SELECT ${SELF_COLUMNS}, password_hash, failed_login_attempts, locked_until
          FROM users WHERE lower(email) = $1`,
         [body.email],
       );
       const row = rows[0];
 
       // Same response for unknown email and wrong password, so accounts can't be enumerated.
-      if (!row || !(await verifyPassword(body.password, row.password_hash))) {
+      if (!row) {
         throw unauthorized('Invalid email or password');
+      }
+
+      // Per-account lockout: too many consecutive failures temporarily block login.
+      if (row.locked_until && new Date(row.locked_until).getTime() > Date.now()) {
+        throw tooManyRequests('Account is temporarily locked due to too many failed login attempts');
+      }
+      // Expired lock: clear the counter so the user gets a fresh window.
+      if (row.locked_until && new Date(row.locked_until).getTime() <= Date.now()) {
+        await systemPool.query(
+          'UPDATE users SET failed_login_attempts = 0, locked_until = NULL, updated_at = now() WHERE id = $1',
+          [row.id],
+        );
+        row.failed_login_attempts = 0;
+        row.locked_until = null;
+      }
+
+      const ok = await verifyPassword(body.password, row.password_hash);
+      if (!ok) {
+        const attempts = (row.failed_login_attempts ?? 0) + 1;
+        let lockedUntil = null;
+        if (attempts >= 5) lockedUntil = new Date(Date.now() + 15 * 60 * 1000);
+        await systemPool.query(
+          'UPDATE users SET failed_login_attempts = $2, locked_until = $3, updated_at = now() WHERE id = $1',
+          [row.id, attempts, lockedUntil],
+        );
+        throw unauthorized('Invalid email or password');
+      }
+
+      // Success: reset the failure counter.
+      if ((row.failed_login_attempts ?? 0) > 0 || row.locked_until) {
+        await systemPool.query(
+          'UPDATE users SET failed_login_attempts = 0, locked_until = NULL, updated_at = now() WHERE id = $1',
+          [row.id],
+        );
       }
 
       const tokens = await issueSession(
@@ -355,10 +389,10 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         if (!used.rowCount) {
           throw badRequest('This reset link is invalid or has expired');
         }
-        await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
-          passwordHash,
-          reset.user_id,
-        ]);
+        await client.query(
+          'UPDATE users SET password_hash = $1, failed_login_attempts = 0, locked_until = NULL, updated_at = now() WHERE id = $2',
+          [passwordHash, reset.user_id],
+        );
         // A password reset signs the account out everywhere.
         await client.query(
           'UPDATE refresh_tokens SET is_revoked = true WHERE user_id = $1 AND is_revoked = false',
