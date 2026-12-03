@@ -18,6 +18,7 @@ import {
   type Self,
 } from '../api';
 import { errorMessage } from '../utils';
+import { messageForCode } from '../error-messages';
 import { ChatView } from './ChatView';
 import { Sidebar } from './Sidebar';
 
@@ -157,6 +158,17 @@ export function ChatApp({ user, onSignOut, onOpenBotStudio }: Props) {
       auth: (callback) => callback({ token: getAccessToken() ?? '' }),
     });
     socketRef.current = socket;
+
+    // Socket.IO handshake errors arrive as plain strings (not the REST code envelope).
+    socket.on('connect_error', (error) => {
+      const code =
+        error?.message === 'profile_setup_required'
+          ? 'PROFILE_SETUP_REQUIRED'
+          : error?.message === 'unauthorized'
+            ? 'UNAUTHORIZED'
+            : error?.message;
+      showToast(messageForCode(code));
+    });
 
     function setPresence(event: { user_id: string; last_seen_at: string | null }, online: boolean) {
       setConversations((previous) =>

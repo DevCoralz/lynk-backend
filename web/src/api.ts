@@ -17,6 +17,15 @@ export class ApiError extends Error {
   }
 }
 
+// Socket.IO acks use the same code-only envelope as REST: { ok, error: { code } }.
+export type SocketAck<T = Record<string, unknown>> =
+  | ({ ok: true } & T)
+  | { ok: false; error: { code: string } };
+
+export function socketAckMessage(ack: { ok: false; error?: { code?: string } } | null | undefined): string {
+  return messageForCode(ack?.error?.code);
+}
+
 export type Tokens = {
   accessToken: string;
   refreshToken: string;
