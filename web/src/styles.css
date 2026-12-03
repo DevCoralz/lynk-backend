@@ -1,6 +1,5 @@
 :root {
   --primary: #2aabee;
-  --primary-dark: #229ed9;
   --primary-hover: #229ed9;
   --text: #000000;
   --text-secondary: #707579;
@@ -11,13 +10,14 @@
   --incoming: #ffffff;
   --outgoing: #eeffde;
   --danger: #e53935;
-  --meta: #a0acb6;
   --shadow-bubble: 0 1px 1px rgba(16, 35, 47, 0.1);
   --header-h: 56px;
 }
 
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: #c4ccd3 transparent;
 }
 
 html,
@@ -65,11 +65,6 @@ a {
 
 ::selection {
   background: rgba(42, 171, 238, 0.25);
-}
-
-* {
-  scrollbar-width: thin;
-  scrollbar-color: #c4ccd3 transparent;
 }
 
 *::-webkit-scrollbar {
@@ -286,16 +281,13 @@ a {
   padding: 8px 12px;
   text-align: left;
   transition: background 0.12s;
-  border: 0;
-  background: none;
 }
 
 .conv:hover {
   background: var(--hover);
 }
 
-.conv.active,
-.conv.active:hover {
+.conv.active {
   background: var(--hover);
 }
 
@@ -689,7 +681,7 @@ a {
 
 .meta .time {
   font-size: 11px;
-  color: var(--meta);
+  color: var(--text-muted);
 }
 
 .msg-row.out .meta .time {
@@ -940,7 +932,6 @@ a {
   text-overflow: ellipsis;
   white-space: nowrap;
   box-shadow: 0 1px 1px rgba(16, 35, 47, 0.12);
-  border: 0;
   width: 100%;
 }
 
@@ -982,7 +973,6 @@ a {
   justify-content: center;
   gap: 8px;
   transition: background 0.15s;
-  border: 0;
 }
 
 .button.primary {
@@ -1002,10 +992,6 @@ a {
 .link {
   color: var(--primary);
   font-weight: 500;
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
 }
 
 .link:hover {
@@ -1135,9 +1121,6 @@ a {
   font-size: 14px;
   font-weight: 500;
   color: var(--text-secondary);
-  background: none;
-  border: 0;
-  cursor: pointer;
 }
 
 .auth-tab.active {
@@ -1361,9 +1344,6 @@ a {
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.04);
   }
 
-  .chat {
-    /* keep two-pane on desktop */
-  }
 }
 
 @media (max-width: 900px) {
