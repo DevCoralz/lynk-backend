@@ -1,6 +1,4 @@
 // Single source of truth for the error `code` values emitted by the REST API.
-// The frontend (web/src/error-codes.ts) mirrors this list; both must stay in sync.
-// Add a new code here AND in the frontend in the same PR.
 export const ERROR_CODES = {
   BAD_REQUEST: 'BAD_REQUEST',
   UNAUTHORIZED: 'UNAUTHORIZED',

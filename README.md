@@ -6,7 +6,6 @@ Lynk is a chat product with one shared backend for Web, iOS and Android.
 
 ```
 backend/    Node.js + TypeScript API (Fastify, Postgres, Socket.IO)
-web/        React + Vite client, styled after Telegram
 ```
 
 Future Python services go next to `backend/` (for example `services/`) and share the
@@ -26,19 +25,6 @@ npm run dev                   # http://localhost:3000
 `lynk` (owner, runs migrations) and `lynk_app` (restricted, every user query runs
 under row level security).
 
-## Web client quick start
-
-```bash
-cd web
-npm ci
-npm run dev                    # http://localhost:3000
-```
-
-Vite proxies `/api` and `/socket.io` to `http://127.0.0.1:3001`; set `LYNK_API_URL`
-to point at another backend. The client covers sign in, email verification,
-profile setup, chat list, global user search, 1-to-1 conversations with
-real-time messages/typing/read markers and file attachments (images, video,
-audio and documents through the Telegram-backed media API).
 
 For a full local stack with a throw-away database and two seeded accounts:
 
