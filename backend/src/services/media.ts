@@ -146,11 +146,39 @@ export function sniffMime(data: Buffer): string | null {
   return null;
 }
 
+const MIME_ALIASES: Record<string, string> = {
+  'image/jpg': 'image/jpeg',
+  'image/pjpeg': 'image/jpeg',
+  'image/x-png': 'image/png',
+  'image/x-icon': 'image/x-icon',
+  'audio/mp3': 'audio/mpeg',
+  'audio/x-mp3': 'audio/mpeg',
+  'audio/x-wav': 'audio/wav',
+  'audio/wave': 'audio/wav',
+  'video/x-matroska': 'video/webm',
+  'application/x-gzip': 'application/gzip',
+  'application/x-gzip-compressed': 'application/gzip',
+  'application/x-rar': 'application/vnd.rar',
+  'application/x-rar-compressed': 'application/vnd.rar',
+  'application/x-7z-compressed': 'application/x-7z-compressed',
+  'application/x-zip-compressed': 'application/zip',
+  'application/x-zip': 'application/zip',
+  'text/plain; charset=utf-8': 'text/plain',
+};
+
+/** Normalize a declared MIME type: lowercase, drop parameters, map aliases. */
+export function normalizeMime(mime: string): string {
+  if (!mime) return '';
+  const base = mime.split(';')[0]!.trim().toLowerCase();
+  return MIME_ALIASES[base] ?? base;
+}
+
 export function isAllowedMime(mime: string): boolean {
+  const normalized = normalizeMime(mime);
   // SVG can carry script; never accept it as an image.
-  if (mime === 'image/svg+xml') return false;
-  if (ALLOWED_MIME_PREFIXES.some((p) => mime.startsWith(p))) return true;
-  return ALLOWED_MIME_EXACT.has(mime);
+  if (normalized === 'image/svg+xml') return false;
+  if (ALLOWED_MIME_PREFIXES.some((p) => normalized.startsWith(p))) return true;
+  return ALLOWED_MIME_EXACT.has(normalized);
 }
 
 /** Upload bytes to Telegram and store a media row. Returns the media record. */
@@ -160,11 +188,12 @@ export async function uploadMedia(
   fileName: string,
   mimeType: string,
 ): Promise<MediaRow> {
+  mimeType = normalizeMime(mimeType);
   if (!data.length) throw badRequest('File is empty');
   if (data.length > config.mediaMaxBytes) throw badRequest('File exceeds size limit');
 
   const sniffed = sniffMime(data);
-  if (sniffed && sniffed !== mimeType) {
+  if (sniffed && normalizeMime(sniffed) !== mimeType) {
     throw badRequest('File content does not match declared type');
   }
 

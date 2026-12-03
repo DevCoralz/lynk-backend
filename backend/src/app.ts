@@ -47,10 +47,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(helmet, { contentSecurityPolicy: false });
 
   await app.register(cors, {
-    // Reflect the request origin when configured for "*" so credentialed
-    // (cookie-bearing) requests are allowed; browsers reject "*" together
-    // with Access-Control-Allow-Credentials.
-    origin: config.corsOrigins === '*' ? true : config.corsOrigins,
+    // Explicit allowlist only; never reflect arbitrary origins.
+    origin: config.corsOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],

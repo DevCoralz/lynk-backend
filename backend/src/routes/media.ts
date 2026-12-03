@@ -4,7 +4,7 @@ import { config } from '../config.js';
 import { HttpError, badRequest } from '../lib/errors.js';
 import { authMiddleware, currentUser } from '../middleware/auth.js';
 import { requireProfileSetup } from '../middleware/profile.js';
-import { downloadMedia, uploadMedia, deleteMedia, isAllowedMime, sanitizeFileName } from '../services/media.js';
+import { downloadMedia, uploadMedia, deleteMedia, isAllowedMime, sanitizeFileName, normalizeMime } from '../services/media.js';
 import { enforceLimit, uploadLimiter } from '../services/rate-limit.js';
 import { isTelegramConfigured } from '../services/telegram.js';
 
@@ -30,7 +30,8 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
     const file = await request.file();
     if (!file) throw badRequest('No file provided');
 
-    if (!isAllowedMime(file.mimetype)) {
+    const mimeType = normalizeMime(file.mimetype);
+    if (!isAllowedMime(mimeType)) {
       throw badRequest('Unsupported file type');
     }
 
@@ -44,7 +45,7 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
     if (data.length > config.mediaMaxBytes) throw badRequest('File exceeds size limit');
 
     const fileName = file.filename || 'upload';
-    const media = await uploadMedia(user_id, data, fileName, file.mimetype);
+    const media = await uploadMedia(user_id, data, fileName, mimeType);
 
     return reply.status(201).send({
       media: {

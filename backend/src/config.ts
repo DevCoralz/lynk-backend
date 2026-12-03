@@ -79,9 +79,11 @@ export const config = {
     refreshTtlDays: env.REFRESH_TOKEN_TTL_DAYS,
   },
 
+  // CORS is an explicit allowlist. A wildcard is never reflected: it expands to
+  // the local development origins only, so production must list real origins.
   corsOrigins:
     env.CORS_ORIGINS.trim() === '*'
-      ? '*'
+      ? [env.PUBLIC_APP_URL.replace(/\/$/, ''), 'http://localhost:3000', 'http://127.0.0.1:3000']
       : env.CORS_ORIGINS.split(',')
           .map((origin) => origin.trim())
           .filter(Boolean),
