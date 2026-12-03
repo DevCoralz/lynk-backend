@@ -62,6 +62,14 @@ export function AuthScreen({ onUser }: Props) {
   async function submitPassword(event: FormEvent) {
     event.preventDefault();
     if (busy || !ticket) return;
+    if (mode === 'signup' && !name.trim()) {
+      setError('Name is required');
+      return;
+    }
+    if (mode === 'login' && !password.trim()) {
+      setError('Password is required');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {

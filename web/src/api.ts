@@ -349,6 +349,13 @@ export async function setupProfile(payload: SetupPayload): Promise<Self> {
   return result.user;
 }
 
+export async function skipProfileSetup(): Promise<Self> {
+  const result = await request<{ user: Self }>('/api/v1/users/me/skip-setup', {
+    method: 'POST',
+  });
+  return result.user;
+}
+
 export async function checkUsername(username: string): Promise<{ available: boolean }> {
   return request<{ username: string; available: boolean }>('/api/v1/users/me/check-username', {
     method: 'POST',

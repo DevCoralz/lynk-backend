@@ -151,6 +151,20 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
     }
   });
 
+  // ------------------------------------------------------- skip profile setup
+  app.post('/users/me/skip-setup', { preHandler: authMiddleware }, async (request, reply) => {
+    const { user_id } = currentUser(request);
+    const { rows } = await withUser(user_id, (client) =>
+      client.query(
+        `UPDATE users SET profile_setup_completed = true, updated_at = now()
+         WHERE id = $1 RETURNING ${SELF_COLUMNS}`,
+        [user_id],
+      ),
+    );
+    if (!rows[0]) throw notFound('User not found');
+    return reply.send({ user: serializeSelf(rows[0]) });
+  });
+
   app.post('/users/me/check-username', async (request, reply) => {
     const { user_id } = currentUser(request);
     enforceLimit(usernameCheckLimiter, user_id, 'Too many username checks. Try again shortly.');

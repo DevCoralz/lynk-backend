@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { checkUsername, setupProfile, type Self } from '../api';
+import { checkUsername, setupProfile, skipProfileSetup, type Self } from '../api';
 import { Avatar } from '../Avatar';
 import { LogoPlane } from '../icons';
 import { errorMessage } from '../utils';
@@ -155,6 +155,26 @@ export function SetupScreen({ user, onDone, onSignOut }: Props) {
 
           <button type="submit" className="button primary" disabled={busy}>
             {busy ? <span className="spinner" /> : 'Start chatting'}
+          </button>
+
+          <button
+            type="button"
+            className="button secondary"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError(null);
+              try {
+                const updated = await skipProfileSetup();
+                onDone(updated);
+              } catch (failure) {
+                setError(errorMessage(failure));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Skip for now
           </button>
         </form>
 
