@@ -1,6 +1,29 @@
+import { useEffect, useState } from 'react';
+import { listStatuses, myStatuses, type StatusUpdate } from '../api';
 import { PlusIcon, StatusIcon } from '../icons';
 
 export function StatusScreen() {
+  const [mine, setMine] = useState<StatusUpdate[]>([]);
+  const [recent, setRecent] = useState<StatusUpdate[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const [m, r] = await Promise.all([myStatuses(), listStatuses()]);
+        if (alive) {
+          setMine(m);
+          setRecent(r);
+        }
+      } catch {
+        // leave empty state
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   return (
     <div className="screen">
       <div className="screen-header">
@@ -19,7 +42,9 @@ export function StatusScreen() {
         </div>
         <div className="status-my-body">
           <div className="status-my-title">My status</div>
-          <div className="status-my-sub">Tap to add a status update</div>
+          <div className="status-my-sub">
+            {mine.length ? `${mine.length} active update${mine.length > 1 ? 's' : ''}` : 'Tap to add a status update'}
+          </div>
         </div>
         <button type="button" className="status-add-btn" aria-label="Add status" disabled>
           <PlusIcon size={18} />
@@ -28,15 +53,18 @@ export function StatusScreen() {
 
       <div className="status-section-title">Recent updates</div>
       <div className="status-rings-scroll">
-        <div className="status-empty-inline">
-          No recent status updates from your contacts.
-        </div>
-      </div>
-
-      <div className="empty-state">
-        <h3>Status updates</h3>
-        <p>Create a text, photo or video status. Status viewing and replies need backend support.</p>
-        <span className="coming-soon">Backend integration pending</span>
+        {recent.length === 0 ? (
+          <div className="status-empty-inline">No recent status updates from your contacts.</div>
+        ) : (
+          recent.map((s) => (
+            <div key={s.id} className="status-ring">
+              <div className="status-ring-inner">
+                <span className="status-ring-avatar">{(s.name ?? '?').charAt(0).toUpperCase()}</span>
+              </div>
+              <div className="status-ring-label">{s.name ?? s.username ?? 'Contact'}</div>
+            </div>
+          ))
+        )}
       </div>
     </div>
   );

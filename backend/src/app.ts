@@ -10,8 +10,12 @@ import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { botApiRoutes } from './routes/bot-api.js';
 import { botRoutes } from './routes/bots.js';
+import { channelRoutes } from './routes/channels.js';
 import { conversationRoutes } from './routes/conversations.js';
+import { groupRoutes } from './routes/groups.js';
 import { mediaRoutes } from './routes/media.js';
+import { settingsRoutes } from './routes/settings.js';
+import { statusRoutes } from './routes/status.js';
 import { userRoutes } from './routes/users.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
@@ -115,8 +119,12 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(
     async (api) => {
       await api.register(authRoutes);
+      await api.register(channelRoutes);
+      await api.register(settingsRoutes);
+      await api.register(statusRoutes);
       await api.register(userRoutes);
       await api.register(conversationRoutes);
+      await api.register(groupRoutes);
       await api.register(mediaRoutes);
       await api.register(botRoutes);
       await api.register(botApiRoutes);

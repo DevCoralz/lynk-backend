@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Self } from '../api';
+import { getUserSettings, type UserSettings } from '../api';
 import { Avatar } from '../Avatar';
 import { LogOutIcon, MoonIcon, ShareIcon, SunIcon, UserIcon } from '../icons';
 import { applyTheme, readTheme, type Theme } from '../theme';
@@ -9,6 +10,22 @@ type Props = { user: Self; onSignOut(): void };
 // Local icon (share) added below via icons? Use a simple inline if missing.
 export function ProfileScreen({ user, onSignOut }: Props) {
   const [theme, setTheme] = useState<Theme>(() => readTheme());
+  const [settings, setSettings] = useState<UserSettings | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const s = await getUserSettings();
+        if (alive) setSettings(s);
+      } catch {
+        // ignore
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   function toggleTheme() {
     const next: Theme = theme === 'dark' ? 'light' : 'dark';
@@ -49,7 +66,11 @@ export function ProfileScreen({ user, onSignOut }: Props) {
           <span className="settings-icon"><UserIcon /></span>
           <span className="settings-body">
             <div className="settings-title">Privacy</div>
-            <div className="settings-sub">Last seen, profile photo, read receipts</div>
+            <div className="settings-sub">
+              {settings
+                ? `Last seen: ${settings.last_seen_visibility}, read receipts: ${settings.read_receipts ? 'on' : 'off'}`
+                : 'Last seen, profile photo, read receipts'}
+            </div>
           </span>
           <span className="settings-trail">›</span>
         </div>

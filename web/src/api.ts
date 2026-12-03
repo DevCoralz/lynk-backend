@@ -433,6 +433,46 @@ export async function uploadMedia(file: File): Promise<UploadedMedia> {
   return result.media;
 }
 
+export type StatusUpdate = {
+  id: string;
+  author_id: string;
+  type: 'text' | 'image' | 'video' | 'voice';
+  text: string | null;
+  media_id: string | null;
+  bg_color: string | null;
+  audience: 'contacts' | 'contacts_except' | 'selected';
+  audience_ids: string[];
+  expires_at: string;
+  created_at: string;
+  username?: string | null;
+  name?: string | null;
+  profile_pic?: string | null;
+};
+
+export type Channel = {
+  id: string;
+  owner_id: string;
+  name: string;
+  username: string | null;
+  description: string | null;
+  avatar_url: string | null;
+  is_public: boolean;
+  created_at: string;
+  updated_at: string;
+  follower_count?: number;
+  following?: boolean;
+};
+
+export type UserSettings = {
+  user_id: string;
+  last_seen_visibility: 'everyone' | 'contacts' | 'nobody';
+  profile_photo_visibility: 'everyone' | 'contacts' | 'nobody';
+  status_visibility: 'contacts' | 'contacts_except' | 'selected' | 'nobody';
+  read_receipts: boolean;
+  group_add_permission: 'everyone' | 'contacts' | 'nobody';
+  updated_at: string;
+};
+
 export type MediaBlob = { url: string; mime: string; name: string; size: number };
 
 const mediaCache = new Map<string, Promise<MediaBlob>>();
@@ -459,4 +499,87 @@ export function media(mediaId: string): Promise<MediaBlob> {
   mediaCache.set(mediaId, pending);
   pending.catch(() => mediaCache.delete(mediaId));
   return pending;
+}
+
+export async function listStatuses(): Promise<StatusUpdate[]> {
+  const result = await request<{ statuses: StatusUpdate[] }>('/api/v1/status');
+  return result.statuses;
+}
+
+export async function myStatuses(): Promise<StatusUpdate[]> {
+  const result = await request<{ statuses: StatusUpdate[] }>('/api/v1/status/me');
+  return result.statuses;
+}
+
+export async function createStatus(payload: {
+  type: 'text' | 'image' | 'video' | 'voice';
+  text?: string;
+  media_id?: string;
+  bg_color?: string;
+  audience?: 'contacts' | 'contacts_except' | 'selected';
+  audience_ids?: string[];
+  expires_in_hours?: number;
+}): Promise<StatusUpdate> {
+  const result = await request<{ status: StatusUpdate }>('/api/v1/status', {
+    method: 'POST',
+    body: payload,
+  });
+  return result.status;
+}
+
+export async function deleteStatus(id: string): Promise<void> {
+  await request(`/api/v1/status/${id}`, { method: 'DELETE' });
+}
+
+export async function listChannels(q?: string, mine?: boolean): Promise<Channel[]> {
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  if (mine) params.set('mine', 'true');
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  const result = await request<{ channels: Channel[] }>(`/api/v1/channels${suffix}`);
+  return result.channels;
+}
+
+export async function getChannel(id: string): Promise<Channel> {
+  const result = await request<{ channel: Channel }>(`/api/v1/channels/${id}`);
+  return result.channel;
+}
+
+export async function createChannel(payload: {
+  name: string;
+  username?: string;
+  description?: string;
+  is_public?: boolean;
+}): Promise<Channel> {
+  const result = await request<{ channel: Channel }>('/api/v1/channels', {
+    method: 'POST',
+    body: payload,
+  });
+  return result.channel;
+}
+
+export async function followChannel(id: string): Promise<void> {
+  await request(`/api/v1/channels/${id}/follow`, { method: 'POST', body: {} });
+}
+
+export async function unfollowChannel(id: string): Promise<void> {
+  await request(`/api/v1/channels/${id}/follow`, { method: 'DELETE' });
+}
+
+export async function listChannelPosts(id: string): Promise<unknown[]> {
+  const result = await request<{ posts: unknown[] }>(`/api/v1/channels/${id}/posts`);
+  return result.posts;
+}
+
+export async function getUserSettings(): Promise<UserSettings> {
+  const result = await request<{ settings: UserSettings }>('/api/v1/settings');
+  return result.settings;
+}
+
+export async function updateUserSettings(patch: Partial<UserSettings>): Promise<UserSettings> {
+  const result = await request<{ settings: UserSettings }>('/api/v1/settings', {
+    method: 'PATCH',
+    body: patch,
+  });
+  return result.settings;
 }
