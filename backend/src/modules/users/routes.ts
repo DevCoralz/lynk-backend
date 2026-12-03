@@ -21,6 +21,7 @@ import {
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
 import { isOnline } from '../../shared/realtime/presence.js';
+import { isBlockedEither, canSeeProfilePhoto, canSeeLastSeen } from '../../shared/visibility.js';
 import { enforceLimit, searchLimiter, usernameCheckLimiter } from '../../shared/rate-limit.js';
 
 const USERNAME_CHANGE_COOLDOWN_DAYS = 30;
@@ -261,6 +262,7 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
   // explicit column allow-list (no email, hash, date of birth or verification state).
   app.get('/users/:id', async (request, reply) => {
     const params = userIdParamSchema.parse(request.params);
+    const { user_id: viewer } = currentUser(request);
 
     const { rows } = await systemPool.query(`SELECT ${PUBLIC_COLUMNS} FROM users WHERE id = $1`, [
       params.id,
@@ -268,7 +270,22 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
     if (!rows[0]) {
       throw notFound('User not found');
     }
+    const target = rows[0];
 
-    return reply.send({ user: serializePublic(rows[0], isOnline(rows[0].id)) });
+    if (viewer !== params.id) {
+      const { rows: sRows } = await systemPool.query(
+        'SELECT profile_photo_visibility, last_seen_visibility FROM user_settings WHERE user_id = $1',
+        [params.id],
+      );
+      const settings = sRows[0] ?? { profile_photo_visibility: 'everyone', last_seen_visibility: 'everyone' };
+      const [seePhoto, seeLast] = await Promise.all([
+        canSeeProfilePhoto(viewer, params.id, settings.profile_photo_visibility),
+        canSeeLastSeen(viewer, params.id, settings.last_seen_visibility),
+      ]);
+      if (!seePhoto) target.profile_pic = null;
+      if (!seeLast) target.last_seen_at = null;
+    }
+
+    return reply.send({ user: serializePublic(target, isOnline(target.id)) });
   });
 }

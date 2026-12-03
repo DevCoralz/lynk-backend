@@ -13,6 +13,7 @@ import { botApiRoutes } from './modules/bots/api.js';
 import { botAutomationRoutes } from './modules/automation/routes.js';
 import { botRoutes } from './modules/bots/routes.js';
 import { channelRoutes } from './modules/channels/routes.js';
+import { contactsRoutes } from './modules/contacts/routes.js';
 import { conversationRoutes } from './modules/conversations/routes.js';
 import { groupRoutes } from './modules/groups/routes.js';
 import { mediaRoutes } from './modules/media/routes.js';
@@ -125,6 +126,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     async (api) => {
       await api.register(authRoutes);
       await api.register(channelRoutes);
+      await api.register(contactsRoutes);
       await api.register(settingsRoutes);
       await api.register(statusRoutes);
       await api.register(userRoutes);

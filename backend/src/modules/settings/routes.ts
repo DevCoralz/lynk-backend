@@ -43,6 +43,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
     if (body.status_visibility !== undefined) { vals.push(body.status_visibility); sets.push(`status_visibility=$${vals.length}`); }
     if (body.read_receipts !== undefined) { vals.push(body.read_receipts); sets.push(`read_receipts=$${vals.length}`); }
     if (body.group_add_permission !== undefined) { vals.push(body.group_add_permission); sets.push(`group_add_permission=$${vals.length}`); }
+    if (body.message_permission !== undefined) { vals.push(body.message_permission); sets.push(`message_permission=$${vals.length}`); }
     if (!sets.length) throw badRequest('No fields');
     vals.push(user_id);
     const { rows } = await withUser(user_id, (client) =>

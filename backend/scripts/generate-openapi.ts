@@ -15,7 +15,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '..');
 
 const modules = [
-  'admin', 'auth', 'automation', 'bots', 'channels', 'conversations',
+  'admin', 'auth', 'automation', 'bots', 'channels', 'contacts', 'conversations',
   'groups', 'media', 'reactions', 'scheduled', 'settings', 'status',
   'users', 'wallets',
 ];

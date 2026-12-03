@@ -12,6 +12,7 @@ export const userSettingsBodySchema = z.object({
   status_visibility: z.enum(['contacts', 'contacts_except', 'selected', 'nobody']).optional(),
   read_receipts: z.boolean().optional(),
   group_add_permission: z.enum(['everyone', 'contacts', 'nobody']).optional(),
+  message_permission: z.enum(['everyone', 'contacts', 'nobody']).optional(),
 });
 
 export const chatSettingsBodySchema = z.object({

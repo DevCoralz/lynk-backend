@@ -8,10 +8,12 @@ import { systemPool, withUser } from '../../shared/db/pool.js';
 import { badRequest, forbidden, notFound } from '../../shared/lib/errors.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
+import { isBlockedEither } from '../../shared/visibility.js';
 
 /** Whether `userId` may view `status` (author always may). */
-function canView(status: { author_id: string; expires_at: string | Date; audience: string; audience_ids: string[] | null }, userId: string): boolean {
+async function canView(status: { author_id: string; expires_at: string | Date; audience: string; audience_ids: string[] | null }, userId: string): Promise<boolean> {
   if (status.author_id === userId) return true;
+  if (await isBlockedEither(userId, status.author_id)) return false;
   if (new Date(status.expires_at).getTime() <= Date.now()) return false;
   const ids = status.audience_ids ?? [];
   if (status.audience === 'contacts') return true;
@@ -59,6 +61,11 @@ export async function statusRoutes(app: FastifyInstance): Promise<void> {
       `SELECT s.*, u.username, u.name, u.profile_pic
        FROM status_updates s JOIN users u ON u.id = s.author_id
        WHERE s.expires_at > now() AND s.author_id <> $1
+         AND NOT EXISTS (
+               SELECT 1 FROM blocks b
+               WHERE (b.blocker_id = s.author_id AND b.blocked_id = $1)
+                  OR (b.blocker_id = $1 AND b.blocked_id = s.author_id)
+             )
          AND (s.audience = 'contacts'
               OR (s.audience = 'contacts_except' AND NOT ($1 = ANY(s.audience_ids)))
               OR (s.audience = 'selected' AND $1 = ANY(s.audience_ids)))
@@ -83,7 +90,7 @@ export async function statusRoutes(app: FastifyInstance): Promise<void> {
     const { user_id } = currentUser(request);
     const params = statusIdParamSchema.parse(request.params);
     const status = await loadStatus(params.id);
-    if (!canView(status, user_id)) throw forbidden('You do not have access to this status');
+    if (!(await canView(status, user_id))) throw forbidden('You do not have access to this status');
     return reply.send({ status });
   });
 
@@ -91,7 +98,7 @@ export async function statusRoutes(app: FastifyInstance): Promise<void> {
     const { user_id } = currentUser(request);
     const params = statusIdParamSchema.parse(request.params);
     const status = await loadStatus(params.id);
-    if (!canView(status, user_id)) throw forbidden('You do not have access to this status');
+    if (!(await canView(status, user_id))) throw forbidden('You do not have access to this status');
     await withUser(user_id, (client) =>
       client.query(
         `INSERT INTO status_views (status_id, viewer_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
@@ -106,7 +113,7 @@ export async function statusRoutes(app: FastifyInstance): Promise<void> {
     const params = statusIdParamSchema.parse(request.params);
     const body = reactBodySchema.parse(request.body);
     const status = await loadStatus(params.id);
-    if (!canView(status, user_id)) throw forbidden('You do not have access to this status');
+    if (!(await canView(status, user_id))) throw forbidden('You do not have access to this status');
     await withUser(user_id, (client) =>
       client.query(
         `INSERT INTO status_reactions (status_id, user_id, emoji) VALUES ($1,$2,$3)

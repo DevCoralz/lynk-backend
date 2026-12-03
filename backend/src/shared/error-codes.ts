@@ -21,6 +21,7 @@ export const ERROR_CODES = {
 
   GONE: 'GONE',
   USERNAME_TAKEN: 'USERNAME_TAKEN',
+  NOT_ALLOWED: 'NOT_ALLOWED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

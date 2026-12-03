@@ -1,5 +1,7 @@
 import { systemPool, withUser } from '../../shared/db/pool.js';
-import { badRequest, forbidden } from '../../shared/lib/errors.js';
+import { badRequest, forbidden, HttpError } from '../../shared/lib/errors.js';
+import { ERROR_CODES } from '../../shared/error-codes.js';
+import { isBlockedEither, canMessage } from '../../shared/visibility.js';
 import { emitToConversation } from '../../shared/realtime/hub.js';
 import { enqueueMessageUpdate } from '../../modules/bots/updates.js';
 
@@ -110,6 +112,32 @@ export async function sendMessage(
 
   await assertParticipant(userId, conversationId);
 
+  // Determine the other participant (direct conversation) for block/privacy checks.
+  const { rows: partRows } = await systemPool.query(
+    'SELECT user_id FROM conversation_participants WHERE conversation_id = $1',
+    [conversationId],
+  );
+  const otherIds = partRows.map((r) => r.user_id as string).filter((id) => id !== userId);
+  const otherId = otherIds.length === 1 ? otherIds[0] : null;
+
+  let silent = false;
+  if (otherId) {
+    const blocked = await isBlockedEither(userId, otherId);
+    if (blocked) {
+      silent = true;
+    } else {
+      const { rows: sRows } = await systemPool.query(
+        'SELECT message_permission FROM user_settings WHERE user_id = $1',
+        [otherId],
+      );
+      const setting = (sRows[0]?.message_permission as string) ?? 'everyone';
+      const allowed = await canMessage(userId, otherId, setting as any);
+      if (!allowed) {
+        throw new HttpError(403, ERROR_CODES.NOT_ALLOWED, 'Not allowed');
+      }
+    }
+  }
+
   // If a media id is supplied, it must belong to this user.
   if (mediaId) {
     const { rows } = await withUser(userId, (client) =>
@@ -123,7 +151,7 @@ export async function sendMessage(
     if (!rows[0]) throw badRequest('Invalid sticker id');
   }
 
-  const row = await withUser(userId, async (client) => {
+      const row = await withUser(userId, async (client) => {
     const { rows } = await client.query(
       `INSERT INTO messages (conversation_id, sender_id, text, media_id, sticker_id, reply_markup, view_once, view_once_text)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -131,19 +159,22 @@ export async function sendMessage(
       [conversationId, userId, text, mediaId, stickerId, replyMarkup ? JSON.stringify(replyMarkup) : null, viewOnce, viewOnceText],
     );
     const message = rows[0];
-    // The conversation list sorts on this, so keep it in the same transaction.
-    await client.query('UPDATE conversations SET last_message_at = $2 WHERE id = $1', [
-      conversationId,
-      message.created_at,
-    ]);
+    if (!silent) {
+      // The conversation list sorts on this, so keep it in the same transaction.
+      await client.query('UPDATE conversations SET last_message_at = $2 WHERE id = $1', [
+        conversationId,
+        message.created_at,
+      ]);
+    }
     return message;
   });
 
   const message = serializeMessage(row as MessageRow);
-  emitToConversation(conversationId, 'message:new', message);
-
-  // A bot in this conversation gets the message as a Bot API update.
-  await enqueueMessageUpdate(conversationId, row as MessageRow, userId).catch(() => undefined);
+  if (!silent) {
+    emitToConversation(conversationId, 'message:new', message);
+    // A bot in this conversation gets the message as a Bot API update.
+    await enqueueMessageUpdate(conversationId, row as MessageRow, userId).catch(() => undefined);
+  }
 
   return message;
 }

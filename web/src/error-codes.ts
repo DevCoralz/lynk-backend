@@ -18,6 +18,7 @@ export const ERROR_CODES = {
   TELEGRAM_NOT_AUTHORIZED: 'TELEGRAM_NOT_AUTHORIZED',
 
   GONE: 'GONE',
+  NOT_ALLOWED: 'NOT_ALLOWED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

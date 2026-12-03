@@ -14,7 +14,9 @@ import {
   updateGroupBodySchema,
 } from './schemas.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
-import { badRequest, forbidden, notFound, conflict } from '../../shared/lib/errors.js';
+import { badRequest, forbidden, notFound, conflict, HttpError } from '../../shared/lib/errors.js';
+import { ERROR_CODES } from '../../shared/error-codes.js';
+import { canAddToGroup } from '../../shared/visibility.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
 
@@ -100,6 +102,11 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     if (!g[0]) throw notFound('Group not found');
     await assertAdmin(user_id, params.conversation_id);
     const body = addMemberBodySchema.parse(request.body);
+    // privacy + block check (silent as NOT_ALLOWED)
+    const { rows: tSettings } = await systemPool.query('SELECT group_add_permission FROM user_settings WHERE user_id = $1', [body.user_id]);
+    const gSetting = (tSettings[0]?.group_add_permission as string) ?? 'everyone';
+    const allowed = await canAddToGroup(user_id, body.user_id, gSetting as any);
+    if (!allowed) throw new HttpError(403, ERROR_CODES.NOT_ALLOWED, 'Not allowed');
     try {
       await withUser(user_id, (client) =>
         client.query(
