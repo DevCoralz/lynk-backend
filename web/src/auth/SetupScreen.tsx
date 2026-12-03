@@ -15,6 +15,7 @@ export function SetupScreen({ user, onDone, onSignOut }: Props) {
   const [name, setName] = useState(user.name);
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [bio, setBio] = useState('');
+  const [profilePic, setProfilePic] = useState(user.profilePic ?? '');
   const [available, setAvailable] = useState<boolean | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,6 +59,7 @@ export function SetupScreen({ user, onDone, onSignOut }: Props) {
         name: name.trim(),
         dateOfBirth,
         bio: bio.trim() || null,
+        profilePic: profilePic.trim() || null,
       });
       onDone(updated);
     } catch (failure) {
@@ -90,7 +92,7 @@ export function SetupScreen({ user, onDone, onSignOut }: Props) {
         <p className="auth-subtitle">People find you by your username. It can change once every 30 days.</p>
 
         <div className="setup-avatar">
-          <Avatar name={name || user.name} size={84} pic={user.profilePic} />
+          <Avatar name={name || user.name} size={84} pic={profilePic.trim() || user.profilePic} />
         </div>
 
         <form className="form" onSubmit={submit}>
@@ -141,6 +143,16 @@ export function SetupScreen({ user, onDone, onSignOut }: Props) {
           </label>
 
           <label className="field">
+            <label className="field">
+              <span className="field-label">Profile picture URL <span className="field-optional">optional</span></span>
+              <input
+                type="url"
+                value={profilePic}
+                onChange={(event) => setProfilePic(event.target.value)}
+                placeholder="https://…"
+              />
+            </label>
+
             <span className="field-label">Bio <span className="field-optional">optional</span></span>
             <textarea
               rows={2}
