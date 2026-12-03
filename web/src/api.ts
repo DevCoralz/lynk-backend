@@ -1,3 +1,5 @@
+import { messageForCode } from './error-messages';
+
 const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/$/, '');
 
 /** Socket.IO connects to the same origin by default; set VITE_API_URL when separate. */
@@ -198,10 +200,11 @@ async function toError(response: Response): Promise<ApiError> {
   const payload = (await response.json().catch(() => null)) as
     | { error?: { code?: string; message?: string } }
     | null;
+  const code = payload?.error?.code ?? 'ERROR';
   return new ApiError(
-    payload?.error?.message ?? 'Something went wrong. Please try again.',
+    payload?.error?.message ?? messageForCode(code),
     response.status,
-    payload?.error?.code ?? 'ERROR',
+    code,
   );
 }
 
