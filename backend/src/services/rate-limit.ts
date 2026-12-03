@@ -1,5 +1,5 @@
-import { HttpError } from '../lib/errors.js';
-import { createLimiter } from '../lib/limiter.js';
+import { HttpError } from '../shared/lib/errors.js';
+import { createLimiter } from '../shared/lib/limiter.js';
 
 /** Message sending: 30 per minute with a 1 per second burst guard. */
 export const messageLimiter = createLimiter({ limit: 30, windowMs: 60_000, minIntervalMs: 1000 });

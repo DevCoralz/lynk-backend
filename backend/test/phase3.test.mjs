@@ -97,7 +97,7 @@ try {
   delete process.env.TELEGRAM_CHANNEL;
 
   console.log('> applying migrations');
-  await execFileAsync(process.execPath, [join(root, 'dist/db/migrate.js')], {
+  await execFileAsync(process.execPath, [join(root, 'dist/shared/db/migrate.js')], {
     cwd: root,
     env: process.env,
   });
@@ -152,7 +152,7 @@ try {
   await schema.end();
 
   const appModule = await import('../dist/app.js');
-  const poolModule = await import('../dist/db/pool.js');
+  const poolModule = await import('../dist/shared/db/pool.js');
   withUser = poolModule.withUser;
   closePools = poolModule.closePools;
   app = await appModule.buildApp();

@@ -60,7 +60,7 @@ try {
   });
   delete process.env.SMTP_HOST;
   console.log('> applying migrations');
-  await execFileAsync(process.execPath, [join(root, 'dist/db/migrate.js')], { cwd: root, env: process.env });
+  await execFileAsync(process.execPath, [join(root, 'dist/shared/db/migrate.js')], { cwd: root, env: process.env });
   const admin = new pg.Client({ connectionString: ownerUrl });
   await admin.connect();
   await admin.query(`ALTER ROLE lynk_app LOGIN PASSWORD 'lynk_app_test'`);
@@ -68,7 +68,7 @@ try {
   await admin.end();
 
   const appModule = await import('../dist/app.js');
-  const poolModule = await import('../dist/db/pool.js');
+  const poolModule = await import('../dist/shared/db/pool.js');
   closePools = poolModule.closePools;
   app = await appModule.buildApp();
   await app.listen({ port: 0, host: '127.0.0.1' });

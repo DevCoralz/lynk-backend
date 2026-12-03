@@ -118,7 +118,7 @@ try {
   delete process.env.SMTP_HOST;
 
   console.log('> applying migrations');
-  await execFileAsync(process.execPath, [join(root, 'dist/db/migrate.js')], {
+  await execFileAsync(process.execPath, [join(root, 'dist/shared/db/migrate.js')], {
     cwd: root,
     env: process.env,
   });
@@ -130,8 +130,8 @@ try {
   await admin.end();
 
   const appModule = await import('../dist/app.js');
-  const poolModule = await import('../dist/db/pool.js');
-  const socketModule = await import('../dist/realtime/socket.js');
+  const poolModule = await import('../dist/shared/db/pool.js');
+  const socketModule = await import('../dist/shared/realtime/socket.js');
   withUser = poolModule.withUser;
   appPool = poolModule.appPool;
   closePools = poolModule.closePools;

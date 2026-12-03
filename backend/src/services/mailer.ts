@@ -1,5 +1,5 @@
 import nodemailer, { type Transporter } from 'nodemailer';
-import { config } from '../config.js';
+import { config } from '../shared/config.js';
 
 const transport: Transporter | null = config.mail.host
   ? nodemailer.createTransport({

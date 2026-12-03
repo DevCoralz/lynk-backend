@@ -104,7 +104,7 @@ try {
   });
 
   console.log('> applying migrations');
-  await execFileAsync(process.execPath, [join(root, 'dist/db/migrate.js')], {
+  await execFileAsync(process.execPath, [join(root, 'dist/shared/db/migrate.js')], {
     cwd: root,
     env: process.env,
   });
@@ -115,7 +115,7 @@ try {
   await admin.query('GRANT CONNECT ON DATABASE lynk TO lynk_app');
 
   const appModule = await import('../dist/app.js');
-  const poolModule = await import('../dist/db/pool.js');
+  const poolModule = await import('../dist/shared/db/pool.js');
   closePools = poolModule.closePools;
   app = await appModule.buildApp();
   await app.listen({ port: 0, host: '127.0.0.1' });

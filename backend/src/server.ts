@@ -1,7 +1,7 @@
 import { buildApp } from './app.js';
-import { config } from './config.js';
-import { closePools } from './db/pool.js';
-import { attachRealtime } from './realtime/socket.js';
+import { config } from './shared/config.js';
+import { closePools } from './shared/db/pool.js';
+import { attachRealtime } from './shared/realtime/socket.js';
 
 const app = await buildApp();
 // Socket.IO shares the HTTP server, so chat works on the same port as the API.
