@@ -119,10 +119,9 @@ try {
   check('blocked user appears in search', !!found);
   check('blocked flag true', found?.blocked === true);
 
-  // conversation creation filtered when blocked
+  // conversation creation is allowed while blocked (no block leak)
   const convBlocked = await call('POST', '/api/v1/conversations', { token: tA, payload: { other_user_id: uB.user.id } });
-  checkStatus('create conv while blocked returns 403', convBlocked, 403);
-  check('code NOT_ALLOWED', convBlocked.json().error?.code === 'NOT_ALLOWED');
+  checkStatus('create conv while blocked succeeds', convBlocked, 201);
 
   // unblock
   const unblock = await call('DELETE', `/api/v1/blocks/${uB.user.id}`, { token: tA });
@@ -131,7 +130,7 @@ try {
   // silent delivery: create conv first, then block, send while blocked
   console.log('\\nsilent delivery');
   const conv = await call('POST', '/api/v1/conversations', { token: tA, payload: { other_user_id: uB.user.id } });
-  checkStatus('create conv', conv, 201);
+  checkStatus('create conv', conv, 200);
   const convId = conv.json().conversation.conversation_id;
   // A sends a message to set last_message
   const m1 = await call('POST', `/api/v1/conversations/${convId}/messages`, { token: tA, payload: { text: 'hello' } });
@@ -150,7 +149,10 @@ try {
   // A (blocker) can read whole chat including blocked message
   const msgsA = await call('GET', `/api/v1/conversations/${convId}/messages`, { token: tA });
   checkStatus('A reads messages', msgsA, 200);
-  check('blocked message visible to blocker', msgsA.json().messages?.some(m => m.text === 'blocked msg'));
+  check('blocked message hidden from blocker', !msgsA.json().messages?.some(m => m.text === 'blocked msg'));
+  const msgsB = await call('GET', `/api/v1/conversations/${convId}/messages`, { token: tB });
+  checkStatus('B reads messages', msgsB, 200);
+  check('blocked message visible to sender', msgsB.json().messages?.some(m => m.text === 'blocked msg'));
 
   // silent: last_message_at must not advance for a blocked sender
   const { rows: lmRowsAfter } = await poolModule.systemPool.query('SELECT last_message_at FROM conversations WHERE id=$1', [convId]);

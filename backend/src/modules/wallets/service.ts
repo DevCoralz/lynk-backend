@@ -1,12 +1,14 @@
-import { randomBytes, createCipheriv, createDecipheriv, scryptSync } from 'node:crypto';
+import { randomBytes, createCipheriv, createDecipheriv, createHmac, timingSafeEqual } from 'node:crypto';
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { badRequest, forbidden, notFound, conflict } from '../../shared/lib/errors.js';
 import { hashPassword, verifyPassword } from '../../shared/lib/password.js';
 
 function encKey(): Buffer {
   const hex = process.env.WALLET_ENCRYPTION_KEY;
-  if (hex && /^[0-9a-f]{64}$/i.test(hex)) return Buffer.from(hex, 'hex');
-  return scryptSync('lynk-dev-wallet-key', 'lynk-wallet-salt', 32);
+  if (!hex || !/^[0-9a-f]{64}$/i.test(hex)) {
+    throw new Error('WALLET_ENCRYPTION_KEY must be set to a 64-character hex string');
+  }
+  return Buffer.from(hex, 'hex');
 }
 
 export function encryptPrivateKey(plain: string): string {
@@ -61,33 +63,34 @@ export async function createWallet(userId: string, chain: string): Promise<Walle
   const address = genAddress(chain);
   const path = `m/44'/0'/0'/0/0`;
 
-  // set primary if first wallet
-  const { rows: existing } = await systemPool.query('SELECT count(*)::int AS c FROM wallets WHERE user_id = $1', [userId]);
-  const isPrimary = (existing[0]?.c ?? 0) === 0;
-
-  const { rows } = await systemPool.query(
-    `INSERT INTO wallets (user_id, chain, address, encrypted_private_key, derivation_path, is_primary)
-     VALUES ($1,$2,$3,$4,$5,$6) RETURNING ${WALLET_COLUMNS}`,
-    [userId, chain, address, enc, path, isPrimary],
-  );
-  return rows[0] as WalletRow;
+  return withUser(userId, async (client) => {
+    const { rows: existing } = await client.query('SELECT count(*)::int AS c FROM wallets WHERE user_id = $1', [userId]);
+    const isPrimary = (existing[0]?.c ?? 0) === 0;
+    const { rows } = await client.query(
+      `INSERT INTO wallets (user_id, chain, address, encrypted_private_key, derivation_path, is_primary)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING ${WALLET_COLUMNS}`,
+      [userId, chain, address, enc, path, isPrimary],
+    );
+    return rows[0] as WalletRow;
+  });
 }
 
 export async function listWallets(userId: string): Promise<any[]> {
-  const { rows } = await systemPool.query(
-    `SELECT ${WALLET_COLUMNS} FROM wallets WHERE user_id = $1 ORDER BY is_primary DESC, created_at ASC`,
-    [userId],
-  );
-  // attach balances
-  const result = [];
-  for (const w of rows) {
-    const { rows: bals } = await systemPool.query(
-      'SELECT asset_symbol, balance, updated_at FROM wallet_balances WHERE wallet_id = $1',
-      [w.id],
+  return withUser(userId, async (client) => {
+    const { rows } = await client.query(
+      `SELECT ${WALLET_COLUMNS} FROM wallets WHERE user_id = $1 ORDER BY is_primary DESC, created_at ASC`,
+      [userId],
     );
-    result.push({ ...serializeWallet(w), balances: bals });
-  }
-  return result;
+    const result = [];
+    for (const w of rows) {
+      const { rows: bals } = await client.query(
+        'SELECT asset_symbol, balance, updated_at FROM wallet_balances WHERE wallet_id = $1',
+        [w.id],
+      );
+      result.push({ ...serializeWallet(w as WalletRow), balances: bals });
+    }
+    return result;
+  });
 }
 
 export function serializeWallet(w: WalletRow) {
@@ -105,70 +108,77 @@ export function serializeWallet(w: WalletRow) {
 }
 
 export async function getWallet(userId: string, walletId: string): Promise<any> {
-  const { rows } = await systemPool.query(
-    `SELECT ${WALLET_COLUMNS} FROM wallets WHERE id = $1 AND user_id = $2`,
-    [walletId, userId],
-  );
-  if (!rows[0]) throw notFound('Wallet not found');
-  const w = rows[0] as WalletRow;
-  const { rows: bals } = await systemPool.query(
-    'SELECT asset_symbol, balance, updated_at FROM wallet_balances WHERE wallet_id = $1',
-    [walletId],
-  );
-  return { ...serializeWallet(w), balances: bals, qr_address: w.address };
+  return withUser(userId, async (client) => {
+    const { rows } = await client.query(
+      `SELECT ${WALLET_COLUMNS} FROM wallets WHERE id = $1 AND user_id = $2`,
+      [walletId, userId],
+    );
+    if (!rows[0]) throw notFound('Wallet not found');
+    const w = rows[0] as WalletRow;
+    const { rows: bals } = await client.query(
+      'SELECT asset_symbol, balance, updated_at FROM wallet_balances WHERE wallet_id = $1',
+      [walletId],
+    );
+    return { ...serializeWallet(w), balances: bals, qr_address: w.address };
+  });
 }
 
 export async function listTransactions(userId: string, walletId: string, filters: any): Promise<any[]> {
-  // ownership
-  const { rows: own } = await systemPool.query('SELECT id FROM wallets WHERE id = $1 AND user_id = $2', [walletId, userId]);
-  if (!own[0]) throw notFound('Wallet not found');
+  return withUser(userId, async (client) => {
+    const { rows: own } = await client.query('SELECT id FROM wallets WHERE id = $1 AND user_id = $2', [walletId, userId]);
+    if (!own[0]) throw notFound('Wallet not found');
 
-  const params: unknown[] = [walletId];
-  let sql = `SELECT * FROM wallet_transactions WHERE wallet_id = $1`;
-  if (filters.asset) { params.push(filters.asset); sql += ` AND asset_symbol = $${params.length}`; }
-  if (filters.direction) { params.push(filters.direction); sql += ` AND direction = $${params.length}`; }
-  if (filters.from) { params.push(filters.from); sql += ` AND created_at >= $${params.length}`; }
-  if (filters.to) { params.push(filters.to); sql += ` AND created_at <= $${params.length}`; }
-  if (filters.cursor) {
-    params.push(filters.cursor);
-    sql += ` AND created_at < (SELECT created_at FROM wallet_transactions WHERE id = $${params.length})`;
-  }
-  sql += ` ORDER BY created_at DESC, id DESC LIMIT $${params.length + 1}`;
-  params.push(filters.limit ?? 50);
-  const { rows } = await systemPool.query(sql, params);
-  return rows;
+    const params: unknown[] = [walletId];
+    let sql = `SELECT * FROM wallet_transactions WHERE wallet_id = $1`;
+    if (filters.asset) { params.push(filters.asset); sql += ` AND asset_symbol = $${params.length}`; }
+    if (filters.direction) { params.push(filters.direction); sql += ` AND direction = $${params.length}`; }
+    if (filters.from) { params.push(filters.from); sql += ` AND created_at >= $${params.length}`; }
+    if (filters.to) { params.push(filters.to); sql += ` AND created_at <= $${params.length}`; }
+    if (filters.cursor) {
+      params.push(filters.cursor);
+      sql += ` AND created_at < (SELECT created_at FROM wallet_transactions WHERE id = $${params.length})`;
+    }
+    sql += ` ORDER BY created_at DESC, id DESC LIMIT $${params.length + 1}`;
+    params.push(filters.limit ?? 50);
+    const { rows } = await client.query(sql, params);
+    return rows;
+  });
 }
 
 export async function setPin(userId: string, pin: string): Promise<void> {
   if (!pin || pin.length < 4) throw badRequest('PIN must be at least 4 characters');
   const hash = await hashPassword(pin);
-  await systemPool.query(
-    `INSERT INTO wallet_pins (user_id, pin_hash, failed_attempts, locked_until, updated_at)
-     VALUES ($1,$2,0,NULL,now())
-     ON CONFLICT (user_id) DO UPDATE SET pin_hash = EXCLUDED.pin_hash, failed_attempts = 0, locked_until = NULL, updated_at = now()`,
-    [userId, hash],
-  );
+  await withUser(userId, async (client) => {
+    await client.query(
+      `INSERT INTO wallet_pins (user_id, pin_hash, failed_attempts, locked_until, updated_at)
+       VALUES ($1,$2,0,NULL,now())
+       ON CONFLICT (user_id) DO UPDATE SET pin_hash = EXCLUDED.pin_hash, failed_attempts = 0, locked_until = NULL, updated_at = now()`,
+      [userId, hash],
+    );
+  });
 }
 
 async function verifyPin(userId: string, pin: string): Promise<void> {
-  const { rows } = await systemPool.query('SELECT pin_hash, failed_attempts, locked_until FROM wallet_pins WHERE user_id = $1', [userId]);
-  if (!rows[0]) throw badRequest('Set a wallet PIN first');
-  const rec = rows[0];
-  if (rec.locked_until && new Date(rec.locked_until).getTime() > Date.now()) {
-    throw forbidden('Wallet PIN is locked. Try again later.');
-  }
-  const ok = await verifyPassword(pin, rec.pin_hash);
-  if (!ok) {
-    const attempts = (rec.failed_attempts ?? 0) + 1;
-    let lockedUntil = null;
-    if (attempts >= 5) lockedUntil = new Date(Date.now() + 15 * 60 * 1000);
-    await systemPool.query(
-      'UPDATE wallet_pins SET failed_attempts = $2, locked_until = $3, updated_at = now() WHERE user_id = $1',
-      [userId, attempts, lockedUntil],
-    );
-    throw forbidden('Invalid wallet PIN');
-  }
-  await systemPool.query('UPDATE wallet_pins SET failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE user_id = $1', [userId]);
+  await withUser(userId, async (client) => {
+    const { rows } = await client.query('SELECT pin_hash, failed_attempts, locked_until FROM wallet_pins WHERE user_id = $1', [userId]);
+    if (!rows[0]) throw badRequest('Set a wallet PIN first');
+    const rec = rows[0];
+    if (rec.locked_until && new Date(rec.locked_until).getTime() > Date.now()) {
+      throw forbidden('Wallet PIN is locked. Try again later.');
+    }
+    const ok = await verifyPassword(pin, rec.pin_hash);
+    if (!ok) {
+      const attempts = (rec.failed_attempts ?? 0) + 1;
+      let lockedUntil = null;
+      if (attempts >= 5) lockedUntil = new Date(Date.now() + 15 * 60 * 1000);
+      await client.query(
+        'UPDATE wallet_pins SET failed_attempts = $2, locked_until = $3, updated_at = now() WHERE user_id = $1',
+        [userId, attempts, lockedUntil],
+      );
+      throw forbidden('Invalid wallet PIN');
+    }
+    await client.query('UPDATE wallet_pins SET failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE user_id = $1', [userId]);
+  });
 }
 
 export async function send(
@@ -240,18 +250,51 @@ export async function send(
   const client = await systemPool.connect();
   try {
     await client.query('BEGIN');
-    // debit sender
+
+    // Re-check ownership/frozen state inside the transaction and lock the wallet row.
+    const { rows: walletRows } = await client.query(
+      `SELECT * FROM wallets WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+      [walletId, userId],
+    );
+    if (!walletRows[0]) throw notFound('Wallet not found');
+    const lockedWallet = walletRows[0] as WalletRow;
+    if (lockedWallet.is_frozen) throw forbidden('Wallet is frozen');
+
+    // Idempotency is checked inside the transaction so concurrent requests with
+    // the same key cannot both pass the "not seen before" check.
+    if (input.idempotency_key) {
+      const { rows: existing } = await client.query(
+        'SELECT * FROM wallet_transactions WHERE wallet_id = $1 AND idempotency_key = $2',
+        [walletId, input.idempotency_key],
+      );
+      if (existing[0]) {
+        await client.query('COMMIT');
+        return { transaction: existing[0], idempotent: true };
+      }
+    }
+
+    // Lock the sender balance row before reading/debiting it.
     await client.query(
       `INSERT INTO wallet_balances (wallet_id, asset_symbol, balance, updated_at)
        VALUES ($1,$2,0,now())
        ON CONFLICT (wallet_id, asset_symbol) DO NOTHING`,
       [walletId, asset],
     );
-    await client.query(
+    const { rows: senderBalRows } = await client.query(
+      'SELECT balance FROM wallet_balances WHERE wallet_id = $1 AND asset_symbol = $2 FOR UPDATE',
+      [walletId, asset],
+    );
+    const senderBalance = Number(senderBalRows[0]?.balance ?? 0);
+    if (senderBalance < amount) throw badRequest('Insufficient balance');
+
+    // Guarded debit: the row lock above serializes, and the predicate is a
+    // second line of defense against a negative balance.
+    const debit = await client.query(
       `UPDATE wallet_balances SET balance = balance - $2, updated_at = now()
-       WHERE wallet_id = $1 AND asset_symbol = $3`,
+       WHERE wallet_id = $1 AND asset_symbol = $3 AND balance >= $2`,
       [walletId, amount, asset],
     );
+    if ((debit.rowCount ?? 0) !== 1) throw badRequest('Insufficient balance');
 
     // credit recipient if internal
     if (internalRecipientWalletId) {
@@ -259,6 +302,10 @@ export async function send(
         `INSERT INTO wallet_balances (wallet_id, asset_symbol, balance, updated_at)
          VALUES ($1,$2,0,now())
          ON CONFLICT (wallet_id, asset_symbol) DO NOTHING`,
+        [internalRecipientWalletId, asset],
+      );
+      await client.query(
+        'SELECT balance FROM wallet_balances WHERE wallet_id = $1 AND asset_symbol = $2 FOR UPDATE',
         [internalRecipientWalletId, asset],
       );
       await client.query(
@@ -297,6 +344,18 @@ export async function send(
     return { transaction: tx };
   } catch (e) {
     await client.query('ROLLBACK').catch(() => undefined);
+    const err = e as { code?: string; constraint?: string };
+    if (
+      input.idempotency_key &&
+      err.code === '23505' &&
+      (!err.constraint || err.constraint === 'wallet_tx_idempotency_unique')
+    ) {
+      const { rows } = await systemPool.query(
+        'SELECT * FROM wallet_transactions WHERE wallet_id = $1 AND idempotency_key = $2',
+        [walletId, input.idempotency_key],
+      );
+      if (rows[0]) return { transaction: rows[0], idempotent: true };
+    }
     throw e;
   } finally {
     client.release();
@@ -304,9 +363,11 @@ export async function send(
 }
 
 export async function estimateFee(walletId: string, userId: string): Promise<{ fee: number; asset: string }> {
-  const { rows } = await systemPool.query('SELECT chain FROM wallets WHERE id = $1 AND user_id = $2', [walletId, userId]);
-  if (!rows[0]) throw notFound('Wallet not found');
-  return { fee: 0.01, asset: rows[0].chain };
+  return withUser(userId, async (client) => {
+    const { rows } = await client.query('SELECT chain FROM wallets WHERE id = $1 AND user_id = $2', [walletId, userId]);
+    if (!rows[0]) throw notFound('Wallet not found');
+    return { fee: 0.01, asset: rows[0].chain };
+  });
 }
 
 export async function getRate(asset: string, fiat: string): Promise<{ rate: number }> {
@@ -315,9 +376,11 @@ export async function getRate(asset: string, fiat: string): Promise<{ rate: numb
 }
 
 export async function depositAddress(walletId: string, userId: string): Promise<{ address: string; memo: string | null }> {
-  const { rows } = await systemPool.query('SELECT address FROM wallets WHERE id = $1 AND user_id = $2', [walletId, userId]);
-  if (!rows[0]) throw notFound('Wallet not found');
-  return { address: rows[0].address, memo: null };
+  return withUser(userId, async (client) => {
+    const { rows } = await client.query('SELECT address FROM wallets WHERE id = $1 AND user_id = $2', [walletId, userId]);
+    if (!rows[0]) throw notFound('Wallet not found');
+    return { address: rows[0].address, memo: null };
+  });
 }
 
 export async function freezeWallet(actorUserId: string, walletId: string, freeze: boolean, reason?: string): Promise<void> {
@@ -352,15 +415,118 @@ export async function adminWalletView(actorUserId: string, targetUserId: string)
   return result;
 }
 
+export function chainWebhookSecret(): string | null {
+  return (
+    process.env.CHAIN_WEBHOOK_SECRET ||
+    process.env.WEBHOOK_SECRET ||
+    process.env.WALLET_WEBHOOK_SECRET ||
+    process.env.CHAIN_WEBHOOK_SIGNING_SECRET ||
+    process.env.WEBHOOK_SIGNING_SECRET ||
+    null
+  );
+}
+
+export function verifyChainWebhookSignature(rawBody: string, signature: string | null | undefined): boolean {
+  const secret = chainWebhookSecret();
+  if (!secret) return true; // no secret configured -> allow (dev)
+  if (!signature) return false;
+  let sig = signature.trim();
+  // support 'sha256=' prefix
+  if (sig.toLowerCase().startsWith('sha256=')) sig = sig.slice(7);
+  if (sig.toLowerCase().startsWith('sha256:')) sig = sig.slice(7);
+  let provided: Buffer;
+  try {
+    provided = Buffer.from(sig, 'hex');
+  } catch {
+    return false;
+  }
+  if (provided.length === 0) return false;
+  const expected = createHmac('sha256', secret).update(rawBody ?? '', 'utf8').digest();
+  if (provided.length !== expected.length) return false;
+  try {
+    return timingSafeEqual(provided, expected);
+  } catch {
+    return false;
+  }
+}
+
 export async function handleChainWebhook(chain: string, payload: any): Promise<void> {
-  // Update tx status by chain_tx_hash if provided
-  const hash = payload?.tx_hash ?? payload?.chain_tx_hash;
+  const hash = payload?.tx_hash ?? payload?.chain_tx_hash ?? payload?.hash ?? payload?.transaction_hash;
   const status = payload?.status ?? 'confirmed';
+
+  // Update existing transaction status by chain_tx_hash if present.
   if (hash) {
-    await systemPool.query(
-      `UPDATE wallet_transactions SET status = $1, confirmed_at = CASE WHEN $1 = 'confirmed' THEN now() ELSE confirmed_at END
+    const { rowCount } = await systemPool.query(
+      `UPDATE wallet_transactions SET status = $1, confirmed_at = CASE WHEN $3::text = 'confirmed' THEN now() ELSE confirmed_at END
        WHERE chain_tx_hash = $2`,
-      [status, hash],
+      [status, hash, status],
     );
+    if (rowCount && rowCount > 0) {
+      // If this was an incoming deposit that we haven't credited yet, credit now.
+      // (Handled below only if no existing row matched? We already matched, so skip to avoid double credit.)
+    }
+  }
+
+  // Determine recipient address for deposit crediting.
+  const toAddress =
+    payload?.to ?? payload?.address ?? payload?.to_address ?? payload?.recipient ?? payload?.recipient_address ?? payload?.wallet_address;
+  const amountRaw = payload?.amount ?? payload?.value ?? payload?.amount_value ?? payload?.value_amount;
+  const amount = Number(amountRaw);
+  const asset = (payload?.asset ?? payload?.asset_symbol ?? payload?.token ?? payload?.currency ?? chain) as string;
+  const fromAddress = payload?.from ?? payload?.from_address ?? payload?.sender ?? null;
+  const direction = (payload?.direction as string | undefined)?.toLowerCase();
+
+  // Only credit when there is a recipient address and positive amount.
+  if (toAddress && Number.isFinite(amount) && amount > 0) {
+    // Find the wallet that owns this address (on this chain).
+    let walletRows = await systemPool.query(
+      'SELECT id, chain, user_id FROM wallets WHERE address = $1 AND chain = $2',
+      [toAddress, chain],
+    );
+    if (!walletRows.rows[0]) {
+      walletRows = await systemPool.query('SELECT id, chain, user_id FROM wallets WHERE address = $1', [toAddress]);
+    }
+    const wallet = walletRows.rows[0] as { id: string; chain: string; user_id: string } | undefined;
+
+    if (wallet) {
+      // Idempotency: skip if we already have a transaction with this hash.
+      if (hash) {
+        const { rows: existing } = await systemPool.query(
+          'SELECT id FROM wallet_transactions WHERE chain_tx_hash = $1',
+          [hash],
+        );
+        if (existing[0]) return;
+      }
+
+      // Only treat as deposit if not explicitly an outbound status update.
+      if (direction !== 'out') {
+        const client = await systemPool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(
+            `INSERT INTO wallet_balances (wallet_id, asset_symbol, balance, updated_at)
+             VALUES ($1,$2,0,now()) ON CONFLICT (wallet_id, asset_symbol) DO NOTHING`,
+            [wallet.id, asset],
+          );
+          await client.query(
+            `UPDATE wallet_balances SET balance = balance + $2, updated_at = now()
+             WHERE wallet_id = $1 AND asset_symbol = $3`,
+            [wallet.id, String(amount), asset],
+          );
+          await client.query(
+            `INSERT INTO wallet_transactions
+               (wallet_id, direction, counterparty_address, counterparty_user_id, asset_symbol, amount, chain_tx_hash, status, fee, confirmed_at)
+             VALUES ($1,'in',$2,NULL,$3,$4,$5,$6,0, CASE WHEN $7::text = 'confirmed' THEN now() ELSE NULL END)`,
+            [wallet.id, fromAddress, asset, String(amount), hash ?? null, status, status],
+          );
+          await client.query('COMMIT');
+        } catch (e) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          throw e;
+        } finally {
+          client.release();
+        }
+      }
+    }
   }
 }

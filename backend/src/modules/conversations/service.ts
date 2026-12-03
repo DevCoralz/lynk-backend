@@ -24,6 +24,7 @@ export type ChatMessage = {
   sticker_id: string | null;
   view_once: boolean;
   view_once_text: boolean;
+  silent: boolean;
   opened_at: Date | null;
   created_at: Date;
   deleted: boolean;
@@ -39,6 +40,7 @@ export type MessageRow = {
   sticker_id: string | null;
   view_once: boolean;
   view_once_text: boolean;
+  silent: boolean;
   opened_at: Date | null;
   created_at: Date;
   deleted_at: Date | null;
@@ -67,7 +69,7 @@ export function serializeMessage(row: MessageRow, viewerId?: string) {
 }
 
 const MESSAGE_COLUMNS =
-  'id, conversation_id, sender_id, text, media_id, sticker_id, view_once, view_once_text, opened_at, created_at, deleted_at, reply_markup';
+  '  id, conversation_id, sender_id, text, media_id, sticker_id, view_once, view_once_text, silent, opened_at, created_at, deleted_at, reply_markup';
 
 /** 403 unless the user has a live (not hidden) participant row. */
 export async function assertParticipant(userId: string, conversationId: string) {
@@ -153,10 +155,10 @@ export async function sendMessage(
 
       const row = await withUser(userId, async (client) => {
     const { rows } = await client.query(
-      `INSERT INTO messages (conversation_id, sender_id, text, media_id, sticker_id, reply_markup, view_once, view_once_text)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      `INSERT INTO messages (conversation_id, sender_id, text, media_id, sticker_id, reply_markup, view_once, view_once_text, silent)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING ${MESSAGE_COLUMNS}`,
-      [conversationId, userId, text, mediaId, stickerId, replyMarkup ? JSON.stringify(replyMarkup) : null, viewOnce, viewOnceText],
+      [conversationId, userId, text, mediaId, stickerId, replyMarkup ? JSON.stringify(replyMarkup) : null, viewOnce, viewOnceText, silent],
     );
     const message = rows[0];
     if (!silent) {

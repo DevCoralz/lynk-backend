@@ -36,7 +36,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   // Some clients send JSON content-type with an empty body (e.g. DELETE /users/me); treat that as no body.
-  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
+    (request as any).rawBody = typeof body === 'string' ? body : '';
     if (typeof body === 'string' && body.trim() === '') {
       done(null, undefined);
       return;

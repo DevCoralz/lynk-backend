@@ -12,13 +12,13 @@ import {
   userIdParamSchema,
   walletIdParamSchema,
 } from './schemas.js';
-import { badRequest, forbidden } from '../../shared/lib/errors.js';
+import { badRequest, forbidden, unauthorized } from '../../shared/lib/errors.js';
 import { authMiddleware, currentUser, requireRole } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
 import {
   createWallet, listWallets, getWallet, listTransactions, setPin,
   send, estimateFee, getRate, depositAddress, freezeWallet, adminWalletView,
-  handleChainWebhook,
+  handleChainWebhook, verifyChainWebhookSignature, chainWebhookSecret,
 } from './service.js';
 import { enforceLimit, walletSendLimiter } from '../../shared/rate-limit.js';
 
@@ -150,6 +150,16 @@ export async function adminWalletRoutes(app: FastifyInstance): Promise<void> {
 export async function chainWebhookRoutes(app: FastifyInstance): Promise<void> {
   app.post('/webhooks/chain/:chain', async (request, reply) => {
     const params = chainParamSchema.parse(request.params);
+    const rawBody = (request as any).rawBody ?? (typeof request.body === 'string' ? request.body : JSON.stringify(request.body ?? ''));
+    const sigHeader =
+      (request.headers['x-hub-signature-256'] as string | undefined) ??
+      (request.headers['x-webhook-signature'] as string | undefined) ??
+      (request.headers['x-signature'] as string | undefined) ??
+      (request.headers['x-chain-signature'] as string | undefined) ??
+      (request.headers['x-webhook-signature-256'] as string | undefined);
+    if (!verifyChainWebhookSignature(rawBody, sigHeader)) {
+      throw unauthorized('Invalid webhook signature');
+    }
     await handleChainWebhook(params.chain, request.body);
     return reply.status(204).send();
   });

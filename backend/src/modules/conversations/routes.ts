@@ -37,7 +37,7 @@ import {
 } from '../../shared/rate-limit.js';
 
 const MESSAGE_COLUMNS =
-  'id, conversation_id, sender_id, text, media_id, view_once, opened_at, created_at, deleted_at, reply_markup';
+  'id, conversation_id, sender_id, text, media_id, view_once, view_once_text, silent, opened_at, created_at, deleted_at, reply_markup';
 
 export async function conversationRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authMiddleware);
@@ -63,10 +63,6 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
     }
     if (!other.profile_setup_completed) {
       throw badRequest('That user has not finished setting up their profile');
-    }
-
-    if (await isBlockedEither(user_id, body.other_user_id)) {
-      throw new HttpError(403, ERROR_CODES.NOT_ALLOWED, 'Not allowed');
     }
 
     // One lock per user pair: a double tap cannot create two threads.
@@ -150,6 +146,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
                   AND um.sender_id <> $1
                   AND um.created_at > coalesce(p.last_read_at, p.joined_at)
                   AND um.deleted_at IS NULL
+                  AND COALESCE(um.silent, false) = false
               ) AS unread_count
        FROM conversation_participants p
        JOIN conversations c ON c.id = p.conversation_id
@@ -158,6 +155,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
        LEFT JOIN LATERAL (
          SELECT text, created_at, sender_id, deleted_at FROM messages
          WHERE conversation_id = c.id
+           AND NOT (COALESCE(silent, false) = TRUE AND sender_id <> $1)
          ORDER BY created_at DESC, id DESC
          LIMIT 1
        ) m ON true
@@ -293,13 +291,14 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
       const { rows } = await client.query(
         `SELECT ${MESSAGE_COLUMNS} FROM messages
          WHERE conversation_id = $1
+           AND NOT (silent = TRUE AND sender_id <> $4)
            AND (
              $2::uuid IS NULL
              OR (created_at, id) < (SELECT created_at, id FROM messages WHERE id = $2)
            )
          ORDER BY created_at DESC, id DESC
          LIMIT $3`,
-        [params.conversation_id, query.cursor ?? null, query.limit],
+        [params.conversation_id, query.cursor ?? null, query.limit, user_id],
       );
       return rows;
     });

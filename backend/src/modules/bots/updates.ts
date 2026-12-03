@@ -170,6 +170,12 @@ export async function enqueueMessageUpdate(
           : {}),
       },
     }));
+    try {
+      const { runFlowsForMessage } = await import('../automation/service.js');
+      await runFlowsForMessage(row.id as string, conversationId, message).catch(() => undefined);
+    } catch {
+      // automation runtime is best-effort
+    }
   }
 }
 

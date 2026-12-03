@@ -149,8 +149,8 @@ export async function deleteFlow(ownerId: string, botId: string, flowId: string)
 
 export async function testFlow(ownerId: string, botId: string, flowId: string, sample: unknown): Promise<{ would_fire: boolean; steps: unknown[] }> {
   const flow = await getFlow(ownerId, botId, flowId);
-  // Dry-run: report the steps that would execute, without sending.
-  return { would_fire: flow.is_enabled, steps: flow.steps };
+  const wouldFire = evaluateTrigger(flow, sample);
+  return { would_fire: wouldFire, steps: flow.steps };
 }
 
 export async function listRuns(ownerId: string, botId: string, flowId: string): Promise<unknown[]> {
@@ -204,4 +204,129 @@ export async function publishBot(ownerId: string, botId: string): Promise<void> 
   await assertBotOwner(ownerId, botId);
   // mark published
   await systemPool.query('UPDATE bots SET is_published = true WHERE id = $1', [botId]).catch(() => undefined);
+}
+
+function extractText(sample: unknown): string {
+  if (sample == null) return '';
+  if (typeof sample === 'string') return sample;
+  if (typeof sample === 'object') {
+    const o = sample as any;
+    if (typeof o.text === 'string') return o.text;
+    if (o.message && typeof o.message === 'object' && typeof o.message.text === 'string') return o.message.text;
+    if (typeof o.body === 'string') return o.body;
+    if (typeof o.content === 'string') return o.content;
+  }
+  return '';
+}
+
+export function evaluateTrigger(flow: { is_enabled: boolean; trigger_type: string; trigger_config: unknown }, sample: unknown): boolean {
+  if (!flow.is_enabled) return false;
+  const cfg = (flow.trigger_config ?? {}) as any;
+  const text = extractText(sample);
+  const lower = text.toLowerCase();
+  switch (flow.trigger_type) {
+    case 'command': {
+      const cmd = String(cfg.command ?? cfg.cmd ?? cfg.name ?? '').toLowerCase().replace(/^\//, '');
+      if (!cmd) return false;
+      return lower.startsWith('/' + cmd) || lower === cmd || lower.startsWith(cmd + ' ');
+    }
+    case 'keyword': {
+      const kw = cfg.keyword ?? cfg.keywords ?? cfg.pattern ?? cfg.phrase;
+      const list = Array.isArray(kw) ? kw : (typeof kw === 'string' ? kw.split(',') : []);
+      if (list.length === 0) return true;
+      return list.some((k) => lower.includes(String(k).toLowerCase().trim()));
+    }
+    default:
+      return true;
+  }
+}
+
+export async function runFlowsForMessage(
+  botId: string,
+  conversationId: string,
+  message: { text?: string | null; id?: string },
+): Promise<void> {
+  const { rows: botRows } = await systemPool.query(
+    'SELECT id, user_id, owner_id FROM bots WHERE id = $1',
+    [botId],
+  );
+  const bot = botRows[0] as { id: string; user_id: string; owner_id: string } | undefined;
+  if (!bot) return;
+
+  const { rows: flows } = await systemPool.query(
+    'SELECT id, bot_id, name, is_enabled, trigger_type, trigger_config FROM bot_flows WHERE bot_id = $1 AND is_enabled = true',
+    [botId],
+  );
+
+  for (const f of flows) {
+    const { rows: steps } = await systemPool.query(
+      'SELECT id, position, action_type, action_config FROM bot_flow_steps WHERE flow_id = $1 ORDER BY position ASC',
+      [f.id],
+    );
+    const flow = { is_enabled: f.is_enabled, trigger_type: f.trigger_type, trigger_config: f.trigger_config };
+    if (!evaluateTrigger(flow, { text: message.text ?? '' })) continue;
+
+    const { rows: runRows } = await systemPool.query(
+      `INSERT INTO bot_flow_runs (flow_id, conversation_id, status) VALUES ($1,$2,'running') RETURNING id`,
+      [f.id, conversationId],
+    );
+    const runId = runRows[0].id;
+    let status = 'succeeded';
+    let error: string | null = null;
+    try {
+      for (const step of steps) {
+        const cfg = (step.action_config ?? {}) as any;
+        switch (step.action_type) {
+          case 'send_message': {
+            const text = String(cfg.text ?? cfg.message ?? '');
+            const mod = await import('../conversations/service.js');
+            await mod.sendMessage(bot.user_id, conversationId, text);
+            break;
+          }
+          case 'set_variable': {
+            if (cfg.key) {
+              await setVariable(
+                bot.owner_id,
+                botId,
+                String(cfg.key),
+                String(cfg.value ?? ''),
+                cfg.scope === 'conversation' ? conversationId : null,
+              );
+            }
+            break;
+          }
+          case 'delay': {
+            const ms = Number(cfg.ms ?? cfg.delay_ms ?? (cfg.seconds ? cfg.seconds * 1000 : 0));
+            if (Number.isFinite(ms) && ms > 0 && ms <= 5000) {
+              await new Promise((resolve) => setTimeout(resolve, ms));
+            }
+            break;
+          }
+          case 'call_webhook': {
+            if (cfg.url) {
+              try {
+                await fetch(String(cfg.url), {
+                  method: cfg.method ?? 'POST',
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify(cfg.body ?? {}),
+                });
+              } catch {
+                // ignore
+              }
+            }
+            break;
+          }
+          default:
+            break;
+        }
+      }
+    } catch (e) {
+      status = 'failed';
+      error = e instanceof Error ? e.message : String(e);
+    }
+    await systemPool.query(
+      `UPDATE bot_flow_runs SET status=$2, finished_at=now(), error=$3 WHERE id=$1`,
+      [runId, status, error],
+    );
+  }
 }
