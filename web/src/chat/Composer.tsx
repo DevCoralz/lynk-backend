@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { uploadMedia } from '../api';
-import { AttachIcon, SendIcon } from '../icons';
+import { AttachIcon, MicIcon, SendIcon } from '../icons';
 import { errorMessage } from '../utils';
 
 type Props = {
@@ -92,11 +92,11 @@ export function Composer({ disabled, onSend, onTyping, onError }: Props) {
           type="button"
           className="send-btn"
           onClick={submit}
-          disabled={disabled || uploading || text.trim().length === 0}
-          title="Send"
-          aria-label="Send message"
+          disabled={disabled || uploading}
+          title={text.trim().length === 0 ? 'Voice message' : 'Send'}
+          aria-label={text.trim().length === 0 ? 'Voice message' : 'Send message'}
         >
-          <SendIcon />
+          {text.trim().length === 0 ? <MicIcon /> : <SendIcon />}
         </button>
       </div>
     </div>

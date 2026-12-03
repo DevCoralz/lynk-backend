@@ -95,6 +95,16 @@ export function FileIcon({ size = 26 }: IconProps) {
   );
 }
 
+export function MicIcon({ size = 22 }: IconProps) {
+  return (
+    <svg {...base(size)}>
+      <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" />
+      <path d="M19 10a7 7 0 0 1-14 0" />
+      <path d="M12 17v4" />
+    </svg>
+  );
+}
+
 export function LogoPlane({ size = 56 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>

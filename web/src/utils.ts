@@ -1,6 +1,14 @@
 import { ApiError } from './api';
 
-const PALETTE = ['#e17076', '#faa774', '#a695e7', '#7bc862', '#6ec9cb', '#65aadd', '#ee7aae'];
+const PALETTE = [
+  'linear-gradient(135deg, #e17076 0%, #c95f6a 100%)',
+  'linear-gradient(135deg, #faa774 0%, #e89460 100%)',
+  'linear-gradient(135deg, #a695e7 0%, #8f7fd4 100%)',
+  'linear-gradient(135deg, #7bc862 0%, #6ab552 100%)',
+  'linear-gradient(135deg, #6ec9cb 0%, #5bb8ba 100%)',
+  'linear-gradient(135deg, #65aadd 0%, #5299cc 100%)',
+  'linear-gradient(135deg, #ee7aae 0%, #d9689c 100%)',
+];
 
 const DAY_MS = 86_400_000;
 
