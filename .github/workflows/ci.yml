@@ -49,3 +49,41 @@ jobs:
         run: npm test
         env:
           CI: 'true'
+
+  compose:
+    name: Docker compose stack answers /health
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Exercises the documented local setup: Postgres with both roles, the
+      # migrations against an empty database, and the API in its runtime image.
+      - name: Start the stack
+        run: docker compose up --detach --build --wait
+
+      - name: Hit /health
+        run: |
+          set -eu
+          for attempt in $(seq 1 30); do
+            if body=$(curl -fsS http://localhost:3000/health); then
+              echo "$body"
+              case "$body" in
+                *'"status":"ok"'*) exit 0 ;;
+              esac
+            fi
+            echo "attempt $attempt: not healthy yet"
+            sleep 2
+          done
+          echo 'the stack did not become healthy'
+          docker compose logs --no-color --tail=200
+          exit 1
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose logs --no-color --tail=100 && docker compose down --volumes
