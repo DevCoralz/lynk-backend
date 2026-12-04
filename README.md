@@ -25,6 +25,19 @@ npm run dev                   # http://localhost:3000
 `lynk` (owner, runs migrations) and `lynk_app` (restricted, every user query runs
 under row level security).
 
+With Docker, `backend/docker-compose.yml` does the same setup for you: Postgres
+with both roles, migrations, then the API.
+
+```bash
+cd backend
+docker compose up --build      # API on http://localhost:3000
+docker compose down -v         # stop and drop the database volume
+```
+
+`JWT_SECRET` falls back to a development value, so override it for anything
+shared: `JWT_SECRET=$(openssl rand -hex 32) docker compose up --build`. Wallet and
+media features stay disabled until their secrets are set (see `.env.example`).
+
 
 For a full local stack with a throw-away database and two seeded accounts:
 
