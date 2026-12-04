@@ -1,9 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import {
-  botIdParamSchema,
-  createBotBodySchema,
-  patchBotBodySchema,
-} from './schemas.js';
+import { botIdParamSchema, createBotBodySchema, patchBotBodySchema } from './schemas.js';
 import { badRequest } from '../../shared/lib/errors.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
@@ -11,7 +7,6 @@ import {
   createBot,
   deleteBot,
   getOwnedBot,
-  isValidBotUsername,
   isValidWebhookUrl,
   listBots,
   normalizeCommands,

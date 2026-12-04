@@ -38,6 +38,24 @@ const schema = z.object({
 
   BCRYPT_ROUNDS: z.coerce.number().int().min(10).max(15).default(12),
 
+  // In-process background workers (scheduled messages, bot webhook retries).
+  // Turn off for processes that should only serve HTTP.
+  WORKERS_ENABLED: z
+    .string()
+    .optional()
+    .transform((value) => value !== 'false'),
+  SCHEDULED_MESSAGES_INTERVAL_MS: z.coerce.number().int().min(1000).default(30_000),
+  WEBHOOK_RETRY_INTERVAL_MS: z.coerce.number().int().min(1000).default(15_000),
+
+  // Wallets (optional). WALLET_ENCRYPTION_KEY enables custodial wallets; when it is
+  // set, CHAIN_WEBHOOK_SECRET must also be set so the chain webhook endpoint is
+  // not left open (see modules/wallets/service.ts).
+  WALLET_ENCRYPTION_KEY: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/i)
+    .optional(),
+  CHAIN_WEBHOOK_SECRET: z.string().min(1).optional(),
+
   EMAIL_FROM: z.string().default('Lynk <no-reply@lynk.app>'),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
@@ -50,6 +68,24 @@ const schema = z.object({
 });
 
 const parsed = schema.safeParse(process.env);
+
+// Cross-field validation: wallets enabled implies a chain webhook secret.
+if (parsed.success) {
+  const d = parsed.data;
+  if (
+    d.WALLET_ENCRYPTION_KEY &&
+    !d.CHAIN_WEBHOOK_SECRET &&
+    !process.env.WEBHOOK_SECRET &&
+    !process.env.WALLET_WEBHOOK_SECRET &&
+    !process.env.CHAIN_WEBHOOK_SIGNING_SECRET &&
+    !process.env.WEBHOOK_SIGNING_SECRET
+  ) {
+    console.error(
+      'Invalid environment configuration:\n  - CHAIN_WEBHOOK_SECRET: required when WALLET_ENCRYPTION_KEY is set (wallets enabled)',
+    );
+    process.exit(1);
+  }
+}
 
 if (!parsed.success) {
   const issues = parsed.error.issues
@@ -91,6 +127,12 @@ export const config = {
   publicAppUrl: env.PUBLIC_APP_URL.replace(/\/$/, ''),
   bcryptRounds: env.BCRYPT_ROUNDS,
 
+  workers: {
+    enabled: env.WORKERS_ENABLED,
+    scheduledMessagesIntervalMs: env.SCHEDULED_MESSAGES_INTERVAL_MS,
+    webhookRetryIntervalMs: env.WEBHOOK_RETRY_INTERVAL_MS,
+  },
+
   mail: {
     from: env.EMAIL_FROM,
     host: env.SMTP_HOST,
@@ -107,9 +149,9 @@ export const config = {
     channel: env.TELEGRAM_CHANNEL ?? env.TELEGRAM_CHANNEL_ID,
     configured: Boolean(
       env.TELEGRAM_API_ID &&
-        env.TELEGRAM_API_HASH &&
-        env.TELEGRAM_SESSION &&
-        (env.TELEGRAM_CHANNEL ?? env.TELEGRAM_CHANNEL_ID),
+      env.TELEGRAM_API_HASH &&
+      env.TELEGRAM_SESSION &&
+      (env.TELEGRAM_CHANNEL ?? env.TELEGRAM_CHANNEL_ID),
     ),
   },
   mediaMaxBytes: env.MEDIA_MAX_BYTES,

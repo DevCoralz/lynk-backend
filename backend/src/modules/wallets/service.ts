@@ -1,7 +1,23 @@
-import { randomBytes, createCipheriv, createDecipheriv, createHmac, timingSafeEqual } from 'node:crypto';
+import {
+  randomBytes,
+  createCipheriv,
+  createDecipheriv,
+  createHmac,
+  timingSafeEqual,
+} from 'node:crypto';
 import { systemPool, withUser } from '../../shared/db/pool.js';
-import { badRequest, forbidden, notFound, conflict } from '../../shared/lib/errors.js';
+import { badRequest, forbidden, notFound } from '../../shared/lib/errors.js';
 import { hashPassword, verifyPassword } from '../../shared/lib/password.js';
+
+// TODO(wallets): this module is a SIMULATED ledger, not a real chain integration.
+//   - genPrivateKey()/genAddress() produce random hex, not real secp256k1/ed25519
+//     key material; these addresses cannot receive real on-chain funds.
+//   - send() never broadcasts to a blockchain; it fabricates a chain_tx_hash and
+//     marks the transaction confirmed immediately. External (non-@username)
+//     sends only debit the sender's DB balance.
+//   - getRate() is a stub (always 1.0) and estimateFee() always returns 0.01.
+// Treat /wallets/:id/send to an external address as an internal ledger entry
+// only until a real chain client is wired in. Do not rely on it for real value.
 
 function encKey(): Buffer {
   const hex = process.env.WALLET_ENCRYPTION_KEY;
@@ -44,7 +60,8 @@ export type WalletRow = {
   created_at: Date;
 };
 
-const WALLET_COLUMNS = 'id, user_id, chain, address, encrypted_private_key, derivation_path, label, is_primary, is_frozen, frozen_reason, created_at';
+const WALLET_COLUMNS =
+  'id, user_id, chain, address, encrypted_private_key, derivation_path, label, is_primary, is_frozen, frozen_reason, created_at';
 
 function genAddress(chain: string): string {
   const raw = randomBytes(20).toString('hex');
@@ -64,7 +81,10 @@ export async function createWallet(userId: string, chain: string): Promise<Walle
   const path = `m/44'/0'/0'/0/0`;
 
   return withUser(userId, async (client) => {
-    const { rows: existing } = await client.query('SELECT count(*)::int AS c FROM wallets WHERE user_id = $1', [userId]);
+    const { rows: existing } = await client.query(
+      'SELECT count(*)::int AS c FROM wallets WHERE user_id = $1',
+      [userId],
+    );
     const isPrimary = (existing[0]?.c ?? 0) === 0;
     const { rows } = await client.query(
       `INSERT INTO wallets (user_id, chain, address, encrypted_private_key, derivation_path, is_primary)
@@ -123,17 +143,36 @@ export async function getWallet(userId: string, walletId: string): Promise<any> 
   });
 }
 
-export async function listTransactions(userId: string, walletId: string, filters: any): Promise<any[]> {
+export async function listTransactions(
+  userId: string,
+  walletId: string,
+  filters: any,
+): Promise<any[]> {
   return withUser(userId, async (client) => {
-    const { rows: own } = await client.query('SELECT id FROM wallets WHERE id = $1 AND user_id = $2', [walletId, userId]);
+    const { rows: own } = await client.query(
+      'SELECT id FROM wallets WHERE id = $1 AND user_id = $2',
+      [walletId, userId],
+    );
     if (!own[0]) throw notFound('Wallet not found');
 
     const params: unknown[] = [walletId];
     let sql = `SELECT * FROM wallet_transactions WHERE wallet_id = $1`;
-    if (filters.asset) { params.push(filters.asset); sql += ` AND asset_symbol = $${params.length}`; }
-    if (filters.direction) { params.push(filters.direction); sql += ` AND direction = $${params.length}`; }
-    if (filters.from) { params.push(filters.from); sql += ` AND created_at >= $${params.length}`; }
-    if (filters.to) { params.push(filters.to); sql += ` AND created_at <= $${params.length}`; }
+    if (filters.asset) {
+      params.push(filters.asset);
+      sql += ` AND asset_symbol = $${params.length}`;
+    }
+    if (filters.direction) {
+      params.push(filters.direction);
+      sql += ` AND direction = $${params.length}`;
+    }
+    if (filters.from) {
+      params.push(filters.from);
+      sql += ` AND created_at >= $${params.length}`;
+    }
+    if (filters.to) {
+      params.push(filters.to);
+      sql += ` AND created_at <= $${params.length}`;
+    }
     if (filters.cursor) {
       params.push(filters.cursor);
       sql += ` AND created_at < (SELECT created_at FROM wallet_transactions WHERE id = $${params.length})`;
@@ -160,7 +199,10 @@ export async function setPin(userId: string, pin: string): Promise<void> {
 
 async function verifyPin(userId: string, pin: string): Promise<void> {
   await withUser(userId, async (client) => {
-    const { rows } = await client.query('SELECT pin_hash, failed_attempts, locked_until FROM wallet_pins WHERE user_id = $1', [userId]);
+    const { rows } = await client.query(
+      'SELECT pin_hash, failed_attempts, locked_until FROM wallet_pins WHERE user_id = $1',
+      [userId],
+    );
     if (!rows[0]) throw badRequest('Set a wallet PIN first');
     const rec = rows[0];
     if (rec.locked_until && new Date(rec.locked_until).getTime() > Date.now()) {
@@ -177,17 +219,29 @@ async function verifyPin(userId: string, pin: string): Promise<void> {
       );
       throw forbidden('Invalid wallet PIN');
     }
-    await client.query('UPDATE wallet_pins SET failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE user_id = $1', [userId]);
+    await client.query(
+      'UPDATE wallet_pins SET failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE user_id = $1',
+      [userId],
+    );
   });
 }
 
 export async function send(
   userId: string,
   walletId: string,
-  input: { to: string; asset: string; amount: number; pin?: string; idempotency_key?: string },
+  input: {
+    to: string;
+    asset: string;
+    amount: string | number;
+    pin?: string;
+    idempotency_key?: string;
+  },
 ): Promise<any> {
   // ownership
-  const { rows: own } = await systemPool.query('SELECT * FROM wallets WHERE id = $1 AND user_id = $2', [walletId, userId]);
+  const { rows: own } = await systemPool.query(
+    'SELECT * FROM wallets WHERE id = $1 AND user_id = $2',
+    [walletId, userId],
+  );
   if (!own[0]) throw notFound('Wallet not found');
   const wallet = own[0] as WalletRow;
   if (wallet.is_frozen) throw forbidden('Wallet is frozen');
@@ -204,11 +258,17 @@ export async function send(
   }
 
   const asset = input.asset || wallet.chain;
-  const amount = Number(input.amount);
+  // Keep amount as a decimal string end-to-end to preserve NUMERIC(38,18)
+  // precision; only coerce to Number for the in-memory pre-check.
+  const amountStr = String(input.amount).trim();
+  if (!/^\d+(\.\d+)?$/.test(amountStr)) throw badRequest('amount must be a positive decimal');
+  const amount = Number(amountStr);
   if (!Number.isFinite(amount) || amount <= 0) throw badRequest('amount must be positive');
 
   // PIN verification if a pin is set
-  const { rows: pinRows } = await systemPool.query('SELECT 1 FROM wallet_pins WHERE user_id = $1', [userId]);
+  const { rows: pinRows } = await systemPool.query('SELECT 1 FROM wallet_pins WHERE user_id = $1', [
+    userId,
+  ]);
   if (pinRows.length) {
     if (!input.pin) throw badRequest('Wallet PIN is required');
     await verifyPin(userId, input.pin);
@@ -229,7 +289,10 @@ export async function send(
   const to = input.to.trim();
   if (to.startsWith('@')) {
     const username = to.slice(1).toLowerCase();
-    const { rows: users } = await systemPool.query('SELECT id FROM users WHERE lower(username) = $1', [username]);
+    const { rows: users } = await systemPool.query(
+      'SELECT id FROM users WHERE lower(username) = $1',
+      [username],
+    );
     if (!users[0]) throw notFound('Recipient user not found');
     counterpartyUserId = users[0].id;
     // find recipient wallet on same chain
@@ -292,7 +355,7 @@ export async function send(
     const debit = await client.query(
       `UPDATE wallet_balances SET balance = balance - $2, updated_at = now()
        WHERE wallet_id = $1 AND asset_symbol = $3 AND balance >= $2`,
-      [walletId, amount, asset],
+      [walletId, amountStr, asset],
     );
     if ((debit.rowCount ?? 0) !== 1) throw badRequest('Insufficient balance');
 
@@ -311,7 +374,7 @@ export async function send(
       await client.query(
         `UPDATE wallet_balances SET balance = balance + $2, updated_at = now()
          WHERE wallet_id = $1 AND asset_symbol = $3`,
-        [internalRecipientWalletId, amount, asset],
+        [internalRecipientWalletId, amountStr, asset],
       );
     }
 
@@ -320,7 +383,15 @@ export async function send(
          (wallet_id, direction, counterparty_address, counterparty_user_id, asset_symbol, amount, chain_tx_hash, status, fee, idempotency_key, confirmed_at)
        VALUES ($1,'out',$2,$3,$4,$5,$6,'confirmed',0,$7,now())
        RETURNING *`,
-      [walletId, counterpartyAddress, counterpartyUserId, asset, amount, '0x' + randomBytes(32).toString('hex'), input.idempotency_key ?? null],
+      [
+        walletId,
+        counterpartyAddress,
+        counterpartyUserId,
+        asset,
+        amountStr,
+        '0x' + randomBytes(32).toString('hex'),
+        input.idempotency_key ?? null,
+      ],
     );
     const tx = txRows[0];
 
@@ -329,7 +400,7 @@ export async function send(
         `INSERT INTO wallet_transactions
            (wallet_id, direction, counterparty_address, counterparty_user_id, asset_symbol, amount, chain_tx_hash, status, fee, confirmed_at)
          VALUES ($1,'in',$2,$3,$4,$5,$6,'confirmed',0,now())`,
-        [internalRecipientWalletId, wallet.address, userId, asset, amount, tx.chain_tx_hash],
+        [internalRecipientWalletId, wallet.address, userId, asset, amountStr, tx.chain_tx_hash],
       );
     }
 
@@ -337,7 +408,7 @@ export async function send(
     await client.query(
       `INSERT INTO wallet_audit_log (actor_user_id, action, target_type, target_id, detail)
        VALUES ($1,'wallet.send','wallet',$2,$3)`,
-      [userId, walletId, JSON.stringify({ to, asset, amount, tx_id: tx.id })],
+      [userId, walletId, JSON.stringify({ to, asset, amount: amountStr, tx_id: tx.id })],
     );
 
     await client.query('COMMIT');
@@ -362,28 +433,46 @@ export async function send(
   }
 }
 
-export async function estimateFee(walletId: string, userId: string): Promise<{ fee: number; asset: string }> {
+export async function estimateFee(
+  walletId: string,
+  userId: string,
+): Promise<{ fee: number; asset: string }> {
   return withUser(userId, async (client) => {
-    const { rows } = await client.query('SELECT chain FROM wallets WHERE id = $1 AND user_id = $2', [walletId, userId]);
+    const { rows } = await client.query(
+      'SELECT chain FROM wallets WHERE id = $1 AND user_id = $2',
+      [walletId, userId],
+    );
     if (!rows[0]) throw notFound('Wallet not found');
     return { fee: 0.01, asset: rows[0].chain };
   });
 }
 
-export async function getRate(asset: string, fiat: string): Promise<{ rate: number }> {
-  // cached stub
+export async function getRate(_asset: string, _fiat: string): Promise<{ rate: number }> {
+  // STUB: always returns 1.0 regardless of asset or fiat. Wire to a real rate
+  // source before relying on it (e.g. for USD-denominated amounts).
   return { rate: 1.0 };
 }
 
-export async function depositAddress(walletId: string, userId: string): Promise<{ address: string; memo: string | null }> {
+export async function depositAddress(
+  walletId: string,
+  userId: string,
+): Promise<{ address: string; memo: string | null }> {
   return withUser(userId, async (client) => {
-    const { rows } = await client.query('SELECT address FROM wallets WHERE id = $1 AND user_id = $2', [walletId, userId]);
+    const { rows } = await client.query(
+      'SELECT address FROM wallets WHERE id = $1 AND user_id = $2',
+      [walletId, userId],
+    );
     if (!rows[0]) throw notFound('Wallet not found');
     return { address: rows[0].address, memo: null };
   });
 }
 
-export async function freezeWallet(actorUserId: string, walletId: string, freeze: boolean, reason?: string): Promise<void> {
+export async function freezeWallet(
+  actorUserId: string,
+  walletId: string,
+  freeze: boolean,
+  reason?: string,
+): Promise<void> {
   // admin only checked in route
   await systemPool.query(
     'UPDATE wallets SET is_frozen = $2, frozen_reason = $3, updated_at = now() WHERE id = $1',
@@ -392,7 +481,12 @@ export async function freezeWallet(actorUserId: string, walletId: string, freeze
   await systemPool.query(
     `INSERT INTO wallet_audit_log (actor_user_id, action, target_type, target_id, detail)
      VALUES ($1,$2,'wallet',$3,$4)`,
-    [actorUserId, freeze ? 'wallet.freeze' : 'wallet.unfreeze', walletId, JSON.stringify({ reason })],
+    [
+      actorUserId,
+      freeze ? 'wallet.freeze' : 'wallet.unfreeze',
+      walletId,
+      JSON.stringify({ reason }),
+    ],
   );
 }
 
@@ -403,8 +497,14 @@ export async function adminWalletView(actorUserId: string, targetUserId: string)
   );
   const result = [];
   for (const w of wallets) {
-    const { rows: bals } = await systemPool.query('SELECT asset_symbol, balance, updated_at FROM wallet_balances WHERE wallet_id = $1', [w.id]);
-    const { rows: txs } = await systemPool.query('SELECT * FROM wallet_transactions WHERE wallet_id = $1 ORDER BY created_at DESC LIMIT 100', [w.id]);
+    const { rows: bals } = await systemPool.query(
+      'SELECT asset_symbol, balance, updated_at FROM wallet_balances WHERE wallet_id = $1',
+      [w.id],
+    );
+    const { rows: txs } = await systemPool.query(
+      'SELECT * FROM wallet_transactions WHERE wallet_id = $1 ORDER BY created_at DESC LIMIT 100',
+      [w.id],
+    );
     result.push({ ...serializeWallet(w as WalletRow), balances: bals, transactions: txs });
   }
   await systemPool.query(
@@ -426,9 +526,15 @@ export function chainWebhookSecret(): string | null {
   );
 }
 
-export function verifyChainWebhookSignature(rawBody: string, signature: string | null | undefined): boolean {
+export function verifyChainWebhookSignature(
+  rawBody: string,
+  signature: string | null | undefined,
+): boolean {
   const secret = chainWebhookSecret();
-  if (!secret) return true; // no secret configured -> allow (dev)
+  // SECURITY: when no secret is configured the endpoint must be closed by
+  // default. Previously this returned true (open), which let anyone credit
+  // arbitrary balances to arbitrary wallets via POST /webhooks/chain/:chain.
+  if (!secret) return false;
   if (!signature) return false;
   let sig = signature.trim();
   // support 'sha256=' prefix
@@ -441,7 +547,9 @@ export function verifyChainWebhookSignature(rawBody: string, signature: string |
     return false;
   }
   if (provided.length === 0) return false;
-  const expected = createHmac('sha256', secret).update(rawBody ?? '', 'utf8').digest();
+  const expected = createHmac('sha256', secret)
+    .update(rawBody ?? '', 'utf8')
+    .digest();
   if (provided.length !== expected.length) return false;
   try {
     return timingSafeEqual(provided, expected);
@@ -451,7 +559,8 @@ export function verifyChainWebhookSignature(rawBody: string, signature: string |
 }
 
 export async function handleChainWebhook(chain: string, payload: any): Promise<void> {
-  const hash = payload?.tx_hash ?? payload?.chain_tx_hash ?? payload?.hash ?? payload?.transaction_hash;
+  const hash =
+    payload?.tx_hash ?? payload?.chain_tx_hash ?? payload?.hash ?? payload?.transaction_hash;
   const status = payload?.status ?? 'confirmed';
 
   // Update existing transaction status by chain_tx_hash if present.
@@ -462,47 +571,89 @@ export async function handleChainWebhook(chain: string, payload: any): Promise<v
       [status, hash, status],
     );
     if (rowCount && rowCount > 0) {
-      // If this was an incoming deposit that we haven't credited yet, credit now.
-      // (Handled below only if no existing row matched? We already matched, so skip to avoid double credit.)
+      // Existing transaction status updated. Deposits are only credited for rows
+      // that did not already exist (handled below), to avoid double credit.
     }
   }
 
   // Determine recipient address for deposit crediting.
   const toAddress =
-    payload?.to ?? payload?.address ?? payload?.to_address ?? payload?.recipient ?? payload?.recipient_address ?? payload?.wallet_address;
-  const amountRaw = payload?.amount ?? payload?.value ?? payload?.amount_value ?? payload?.value_amount;
-  const amount = Number(amountRaw);
-  const asset = (payload?.asset ?? payload?.asset_symbol ?? payload?.token ?? payload?.currency ?? chain) as string;
+    payload?.to ??
+    payload?.address ??
+    payload?.to_address ??
+    payload?.recipient ??
+    payload?.recipient_address ??
+    payload?.wallet_address;
+  const amountRaw =
+    payload?.amount ?? payload?.value ?? payload?.amount_value ?? payload?.value_amount;
+  const amountStr = amountRaw == null ? '' : String(amountRaw).trim();
+  const amount = Number(amountStr);
+  const asset = (payload?.asset ??
+    payload?.asset_symbol ??
+    payload?.token ??
+    payload?.currency ??
+    chain) as string;
   const fromAddress = payload?.from ?? payload?.from_address ?? payload?.sender ?? null;
   const direction = (payload?.direction as string | undefined)?.toLowerCase();
 
   // Only credit when there is a recipient address and positive amount.
-  if (toAddress && Number.isFinite(amount) && amount > 0) {
+  if (toAddress && /^\d+(\.\d+)?$/.test(amountStr) && amount > 0) {
     // Find the wallet that owns this address (on this chain).
     let walletRows = await systemPool.query(
       'SELECT id, chain, user_id FROM wallets WHERE address = $1 AND chain = $2',
       [toAddress, chain],
     );
     if (!walletRows.rows[0]) {
-      walletRows = await systemPool.query('SELECT id, chain, user_id FROM wallets WHERE address = $1', [toAddress]);
+      walletRows = await systemPool.query(
+        'SELECT id, chain, user_id FROM wallets WHERE address = $1',
+        [toAddress],
+      );
     }
     const wallet = walletRows.rows[0] as { id: string; chain: string; user_id: string } | undefined;
 
     if (wallet) {
-      // Idempotency: skip if we already have a transaction with this hash.
-      if (hash) {
-        const { rows: existing } = await systemPool.query(
-          'SELECT id FROM wallet_transactions WHERE chain_tx_hash = $1',
-          [hash],
-        );
-        if (existing[0]) return;
-      }
-
       // Only treat as deposit if not explicitly an outbound status update.
       if (direction !== 'out') {
         const client = await systemPool.connect();
         try {
           await client.query('BEGIN');
+
+          // Idempotency, part 1: if a transaction with this chain hash already
+          // exists (an outbound send, or a deposit credited by an earlier
+          // delivery), never credit it again.
+          if (hash) {
+            const { rows: existing } = await client.query(
+              'SELECT id FROM wallet_transactions WHERE chain_tx_hash = $1 LIMIT 1',
+              [hash],
+            );
+            if (existing[0]) {
+              await client.query('COMMIT');
+              return;
+            }
+          }
+
+          // Idempotency, part 2: claim the chain transaction. A unique index on
+          // (chain, tx_hash) makes this the arbiter between concurrent
+          // deliveries: the loser inserts nothing and must not touch the
+          // balance. Doing the claim in the same transaction as the credit is
+          // what closes the check-then-credit race; a check outside the
+          // transaction lets two deliveries both decide they are first.
+          if (hash) {
+            const claim = await client.query(
+              `INSERT INTO chain_webhook_events (chain, tx_hash)
+               VALUES ($1, $2)
+               ON CONFLICT DO NOTHING
+               RETURNING id`,
+              [chain.toLowerCase(), hash.toLowerCase()],
+            );
+            if (claim.rowCount === 0) {
+              await client.query('COMMIT');
+              return;
+            }
+          }
+
+          // Without a hash there is nothing to deduplicate on; such deliveries
+          // are credited as before.
           await client.query(
             `INSERT INTO wallet_balances (wallet_id, asset_symbol, balance, updated_at)
              VALUES ($1,$2,0,now()) ON CONFLICT (wallet_id, asset_symbol) DO NOTHING`,
@@ -511,13 +662,13 @@ export async function handleChainWebhook(chain: string, payload: any): Promise<v
           await client.query(
             `UPDATE wallet_balances SET balance = balance + $2, updated_at = now()
              WHERE wallet_id = $1 AND asset_symbol = $3`,
-            [wallet.id, String(amount), asset],
+            [wallet.id, amountStr, asset],
           );
           await client.query(
             `INSERT INTO wallet_transactions
                (wallet_id, direction, counterparty_address, counterparty_user_id, asset_symbol, amount, chain_tx_hash, status, fee, confirmed_at)
              VALUES ($1,'in',$2,NULL,$3,$4,$5,$6,0, CASE WHEN $7::text = 'confirmed' THEN now() ELSE NULL END)`,
-            [wallet.id, fromAddress, asset, String(amount), hash ?? null, status, status],
+            [wallet.id, fromAddress, asset, amountStr, hash ?? null, status, status],
           );
           await client.query('COMMIT');
         } catch (e) {

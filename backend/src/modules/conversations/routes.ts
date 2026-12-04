@@ -2,17 +2,14 @@ import type { FastifyInstance } from 'fastify';
 import {
   callbackBodySchema,
   conversationIdParamSchema,
-  conversationIdSchema,
   createSchema,
   forwardMessageBodySchema,
   historySchema,
   messageIdParamSchema,
-  messageIdSchema,
   messageSchema,
-  messageTextSchema,
 } from './schemas.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
-import { HttpError, badRequest, forbidden, notFound } from '../../shared/lib/errors.js';
+import { HttpError, badRequest, notFound } from '../../shared/lib/errors.js';
 import { ERROR_CODES } from '../../shared/error-codes.js';
 import { CHAT_USER_COLUMNS, serializeChatUser } from '../../shared/lib/user.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
@@ -30,11 +27,7 @@ import { downloadMedia, sanitizeFileName } from '../media/service.js';
 import { deleteFromChannel } from '../../shared/telegram.js';
 import { emitToUser } from '../../shared/realtime/hub.js';
 import { enqueueCallbackQuery } from '../../modules/bots/updates.js';
-import {
-  conversationLimiter,
-  enforceLimit,
-  messageLimiter,
-} from '../../shared/rate-limit.js';
+import { conversationLimiter, enforceLimit, messageLimiter } from '../../shared/rate-limit.js';
 
 const MESSAGE_COLUMNS =
   'id, conversation_id, sender_id, text, media_id, view_once, view_once_text, silent, opened_at, created_at, deleted_at, reply_markup';
@@ -264,7 +257,16 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
       throw badRequest('Message text or media is required');
     }
     enforceLimit(messageLimiter, user_id, 'You are sending messages too quickly');
-    const message = await sendMessage(user_id, params.conversation_id, text, body.media_id ?? null, null, body.view_once ?? false, body.view_once_text ?? false, body.sticker_id ?? null);
+    const message = await sendMessage(
+      user_id,
+      params.conversation_id,
+      text,
+      body.media_id ?? null,
+      null,
+      body.view_once ?? false,
+      body.view_once_text ?? false,
+      body.sticker_id ?? null,
+    );
 
     return reply.status(201).send({ message });
   });
@@ -344,8 +346,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
       [user_id],
     );
     const person = people[0] as
-      | { id: string; name: string; username: string | null; is_bot: boolean }
-      | undefined;
+      { id: string; name: string; username: string | null; is_bot: boolean } | undefined;
     if (!person) {
       throw badRequest('This message has no bot buttons');
     }
@@ -396,8 +397,10 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
 
     await assertParticipant(user_id, msg.conversation_id);
 
-    if (msg.opened_at) throw new HttpError(410, ERROR_CODES.GONE, 'This view-once message has already been opened');
-    if (!msg.media_id) throw new HttpError(410, ERROR_CODES.GONE, 'This view-once message is no longer available');
+    if (msg.opened_at)
+      throw new HttpError(410, ERROR_CODES.GONE, 'This view-once message has already been opened');
+    if (!msg.media_id)
+      throw new HttpError(410, ERROR_CODES.GONE, 'This view-once message is no longer available');
 
     const mediaId = msg.media_id as string;
     const { row, data } = await downloadMedia(user_id, mediaId);
@@ -411,7 +414,8 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
       );
       return rowCount;
     });
-    if (!updated) throw new HttpError(410, ERROR_CODES.GONE, 'This view-once message has already been opened');
+    if (!updated)
+      throw new HttpError(410, ERROR_CODES.GONE, 'This view-once message has already been opened');
 
     // Best-effort delete of the backing file.
     try {
@@ -457,7 +461,10 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
     });
     if (!updated) throw new HttpError(410, ERROR_CODES.GONE, 'Already opened');
     if (!(await isBlockedEither(user_id, msg.sender_id))) {
-      emitToUser(msg.sender_id, 'message:opened', { message_id: params.message_id, conversation_id: msg.conversation_id });
+      emitToUser(msg.sender_id, 'message:opened', {
+        message_id: params.message_id,
+        conversation_id: msg.conversation_id,
+      });
     }
     return reply.send({ text: msg.text });
   });

@@ -1,9 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import {
-  createStatusBodySchema,
-  reactBodySchema,
-  statusIdParamSchema,
-} from './schemas.js';
+import { createStatusBodySchema, reactBodySchema, statusIdParamSchema } from './schemas.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { badRequest, forbidden, notFound } from '../../shared/lib/errors.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
@@ -11,7 +7,15 @@ import { requireProfileSetup } from '../../shared/middleware/profile.js';
 import { isBlockedEither, isContact } from '../../shared/visibility.js';
 
 /** Whether `userId` may view `status` (author always may). */
-async function canView(status: { author_id: string; expires_at: string | Date; audience: string; audience_ids: string[] | null }, userId: string): Promise<boolean> {
+async function canView(
+  status: {
+    author_id: string;
+    expires_at: string | Date;
+    audience: string;
+    audience_ids: string[] | null;
+  },
+  userId: string,
+): Promise<boolean> {
   if (status.author_id === userId) return true;
   if (await isBlockedEither(userId, status.author_id)) return false;
   if (new Date(status.expires_at).getTime() <= Date.now()) return false;
@@ -37,8 +41,16 @@ export async function statusRoutes(app: FastifyInstance): Promise<void> {
       client.query(
         `INSERT INTO status_updates (author_id, type, text, media_id, bg_color, audience, audience_ids, expires_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-        [user_id, body.type, body.text ?? null, body.media_id ?? null, body.bg_color ?? null,
-         body.audience, body.audience_ids, expiresAt],
+        [
+          user_id,
+          body.type,
+          body.text ?? null,
+          body.media_id ?? null,
+          body.bg_color ?? null,
+          body.audience,
+          body.audience_ids,
+          expiresAt,
+        ],
       ),
     );
     return reply.status(201).send({ status: rows[0] });
@@ -82,7 +94,8 @@ export async function statusRoutes(app: FastifyInstance): Promise<void> {
   async function loadStatus(id: string) {
     const { rows } = await systemPool.query(
       `SELECT s.*, u.username, u.name, u.profile_pic FROM status_updates s JOIN users u ON u.id = s.author_id
-       WHERE s.id = $1`, [id],
+       WHERE s.id = $1`,
+      [id],
     );
     if (!rows[0]) throw notFound('Status not found');
     const status = rows[0];
@@ -132,7 +145,10 @@ export async function statusRoutes(app: FastifyInstance): Promise<void> {
     const { user_id } = currentUser(request);
     const params = statusIdParamSchema.parse(request.params);
     const { rowCount } = await withUser(user_id, (client) =>
-      client.query('DELETE FROM status_updates WHERE id = $1 AND author_id = $2', [params.id, user_id]),
+      client.query('DELETE FROM status_updates WHERE id = $1 AND author_id = $2', [
+        params.id,
+        user_id,
+      ]),
     );
     if (!rowCount) throw notFound('Status not found');
     return reply.status(204).send();

@@ -441,8 +441,8 @@ try {
     201,
   );
 
-  const delivered = await waitFor(
-    () => received.some((entry) => entry.body?.message?.text === 'webhook hello'),
+  const delivered = await waitFor(() =>
+    received.some((entry) => entry.body?.message?.text === 'webhook hello'),
   );
   check('the webhook receives the update', delivered, received);
 
@@ -538,6 +538,7 @@ try {
   await rm(dataDir, { recursive: true, force: true }).catch(() => undefined);
   hookServer?.close();
   console.log(`\n${passed} passed, ${failures.length} failed`);
-  if (failures.length) console.log(`failures:\n${failures.map((name) => `  - ${name}`).join('\n')}`);
+  if (failures.length)
+    console.log(`failures:\n${failures.map((name) => `  - ${name}`).join('\n')}`);
   process.exit(failures.length ? 1 : 0);
 }

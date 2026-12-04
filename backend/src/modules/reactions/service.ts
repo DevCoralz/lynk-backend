@@ -1,7 +1,11 @@
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { badRequest, forbidden, notFound } from '../../shared/lib/errors.js';
 
-export async function reactMessage(userId: string, messageId: string, emoji: string): Promise<void> {
+export async function reactMessage(
+  userId: string,
+  messageId: string,
+  emoji: string,
+): Promise<void> {
   // access check: message visible to user
   const { rows } = await systemPool.query(
     `SELECT m.id, m.conversation_id, m.sender_id FROM messages m WHERE m.id = $1`,
@@ -17,9 +21,9 @@ export async function reactMessage(userId: string, messageId: string, emoji: str
     );
     if (!p[0] && msg.sender_id !== userId) throw forbidden();
 
-    const { rows: c } = await systemPool.query(
-      `SELECT type FROM conversations WHERE id = $1`, [msg.conversation_id],
-    );
+    const { rows: c } = await systemPool.query(`SELECT type FROM conversations WHERE id = $1`, [
+      msg.conversation_id,
+    ]);
     if (c[0]?.type === 'group') {
       const { rows: gs } = await systemPool.query(
         `SELECT reactions_enabled, allowed_reactions FROM group_settings WHERE conversation_id = $1`,
@@ -42,7 +46,10 @@ export async function reactMessage(userId: string, messageId: string, emoji: str
 
 export async function unreactMessage(userId: string, messageId: string): Promise<void> {
   await withUser(userId, (client) =>
-    client.query('DELETE FROM message_reactions WHERE message_id = $1 AND user_id = $2', [messageId, userId]),
+    client.query('DELETE FROM message_reactions WHERE message_id = $1 AND user_id = $2', [
+      messageId,
+      userId,
+    ]),
   );
 }
 
@@ -59,8 +66,13 @@ export async function listReactions(messageId: string): Promise<any[]> {
 export async function listPacks(q?: string, official?: boolean): Promise<any[]> {
   let sql = 'SELECT * FROM sticker_packs WHERE true';
   const params: unknown[] = [];
-  if (official) { sql += ' AND is_official = true'; }
-  if (q) { params.push(`%${q.toLowerCase()}%`); sql += ` AND lower(name) LIKE $${params.length}`; }
+  if (official) {
+    sql += ' AND is_official = true';
+  }
+  if (q) {
+    params.push(`%${q.toLowerCase()}%`);
+    sql += ` AND lower(name) LIKE $${params.length}`;
+  }
   sql += ' ORDER BY created_at DESC LIMIT 100';
   const { rows } = await systemPool.query(sql, params);
   return rows;
@@ -70,7 +82,8 @@ export async function getPack(packId: string): Promise<any> {
   const { rows } = await systemPool.query('SELECT * FROM sticker_packs WHERE id = $1', [packId]);
   if (!rows[0]) throw notFound('Pack not found');
   const { rows: stickers } = await systemPool.query(
-    'SELECT * FROM stickers WHERE pack_id = $1 ORDER BY position ASC', [packId],
+    'SELECT * FROM stickers WHERE pack_id = $1 ORDER BY position ASC',
+    [packId],
   );
   return { ...rows[0], stickers };
 }
@@ -83,7 +96,10 @@ export async function savePack(userId: string, packId: string): Promise<void> {
 }
 
 export async function unsavePack(userId: string, packId: string): Promise<void> {
-  await systemPool.query('DELETE FROM user_sticker_packs WHERE user_id = $1 AND pack_id = $2', [userId, packId]);
+  await systemPool.query('DELETE FROM user_sticker_packs WHERE user_id = $1 AND pack_id = $2', [
+    userId,
+    packId,
+  ]);
 }
 
 export async function listFavorites(userId: string): Promise<any[]> {
@@ -102,10 +118,17 @@ export async function favoriteSticker(userId: string, stickerId: string): Promis
 }
 
 export async function unfavoriteSticker(userId: string, stickerId: string): Promise<void> {
-  await systemPool.query('DELETE FROM sticker_favorites WHERE user_id = $1 AND sticker_id = $2', [userId, stickerId]);
+  await systemPool.query('DELETE FROM sticker_favorites WHERE user_id = $1 AND sticker_id = $2', [
+    userId,
+    stickerId,
+  ]);
 }
 
-export async function createPack(userId: string, name: string, stickerMediaIds: string[]): Promise<any> {
+export async function createPack(
+  userId: string,
+  name: string,
+  stickerMediaIds: string[],
+): Promise<any> {
   const client = await systemPool.connect();
   try {
     await client.query('BEGIN');
@@ -115,10 +138,11 @@ export async function createPack(userId: string, name: string, stickerMediaIds: 
     );
     const pack = rows[0];
     for (let i = 0; i < stickerMediaIds.length; i++) {
-      await client.query(
-        `INSERT INTO stickers (pack_id, media_id, position) VALUES ($1,$2,$3)`,
-        [pack.id, stickerMediaIds[i], i],
-      );
+      await client.query(`INSERT INTO stickers (pack_id, media_id, position) VALUES ($1,$2,$3)`, [
+        pack.id,
+        stickerMediaIds[i],
+        i,
+      ]);
     }
     await client.query('COMMIT');
     return pack;

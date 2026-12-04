@@ -19,3 +19,4 @@ $$;
 
 GRANT CREATE, USAGE ON SCHEMA public TO lynk;
 GRANT USAGE ON SCHEMA public TO lynk_app;
+GRANT CONNECT ON DATABASE lynk TO lynk_app;

@@ -1,10 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import {
-  deviceInfoSchema,
   forgotPasswordSchema,
   loginSchema,
   logoutSchema,
-  passwordSchema,
   registerSchema,
   refreshSchema,
   resetPasswordSchema,
@@ -41,7 +39,11 @@ function readCookie(request: { headers: { cookie?: string } }, name: string): st
   }
 }
 
-function setRefreshCookie(reply: { header: (k: string, v: string) => unknown }, token: string, expiresAt: string) {
+function setRefreshCookie(
+  reply: { header: (k: string, v: string) => unknown },
+  token: string,
+  expiresAt: string,
+) {
   const secure = process.env.NODE_ENV === 'production';
   const maxAge = Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000));
   const parts = [
@@ -201,7 +203,9 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
       // Per-account lockout: too many consecutive failures temporarily block login.
       if (row.locked_until && new Date(row.locked_until).getTime() > Date.now()) {
-        throw tooManyRequests('Account is temporarily locked due to too many failed login attempts');
+        throw tooManyRequests(
+          'Account is temporarily locked due to too many failed login attempts',
+        );
       }
       // Expired lock: clear the counter so the user gets a fresh window.
       if (row.locked_until && new Date(row.locked_until).getTime() <= Date.now()) {
@@ -318,10 +322,9 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     const refreshToken = body.refreshToken ?? readCookie(request, 'lynk_refresh');
 
     if (refreshToken) {
-      await systemPool.query(
-        'UPDATE refresh_tokens SET is_revoked = true WHERE token_hash = $1',
-        [sha256(refreshToken)],
-      );
+      await systemPool.query('UPDATE refresh_tokens SET is_revoked = true WHERE token_hash = $1', [
+        sha256(refreshToken),
+      ]);
     }
     clearRefreshCookie(reply);
 
@@ -352,10 +355,9 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         return reply.send({ challenge_id: rows[0].id, expires_in: 15 * 60 });
       }
 
-      const { rows } = await systemPool.query(
-        'SELECT id FROM users WHERE lower(email) = $1',
-        [body.email],
-      );
+      const { rows } = await systemPool.query('SELECT id FROM users WHERE lower(email) = $1', [
+        body.email,
+      ]);
       const row = rows[0];
 
       if (row) {
@@ -516,8 +518,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         })
         .parse(request.body);
 
-      const type =
-        body.type ?? (body.identifier.includes('@') ? 'email' : 'phone');
+      const type = body.type ?? (body.identifier.includes('@') ? 'email' : 'phone');
       const identifier = body.identifier.trim();
 
       if (type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
@@ -652,10 +653,13 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       );
       const challenge = rows[0];
       if (!challenge || challenge.is_used) throw unauthorized('Invalid or expired code');
-      if (new Date(challenge.expires_at).getTime() <= Date.now()) throw unauthorized('Invalid or expired code');
+      if (new Date(challenge.expires_at).getTime() <= Date.now())
+        throw unauthorized('Invalid or expired code');
       if (sha256(body.code) !== challenge.code) throw unauthorized('Invalid or expired code');
 
-      await systemPool.query('UPDATE auth_challenges SET is_used = true WHERE id = $1', [body.challenge_id]);
+      await systemPool.query('UPDATE auth_challenges SET is_used = true WHERE id = $1', [
+        body.challenge_id,
+      ]);
 
       const type = challenge.identifier_type as 'email' | 'phone';
       const identifier = challenge.identifier as string;
@@ -726,9 +730,10 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
           }
         });
 
-        await systemPool.query('UPDATE auth_tickets SET is_used = true WHERE id = $1', [body.ticket]);
+        await systemPool.query('UPDATE auth_tickets SET is_used = true WHERE id = $1', [
+          body.ticket,
+        ]);
 
-        const userRow = { id: userId, email: type === 'email' ? identifier : null, role: 'user', email_verified: type === 'email' };
         const tokens = await issueSession(
           {
             id: userId,
@@ -775,7 +780,9 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
             [user.id],
           );
         });
-        await systemPool.query('UPDATE auth_tickets SET is_used = true WHERE id = $1', [body.ticket]);
+        await systemPool.query('UPDATE auth_tickets SET is_used = true WHERE id = $1', [
+          body.ticket,
+        ]);
 
         const tokens = await issueSession(
           {
@@ -835,4 +842,3 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 }
-

@@ -7,18 +7,15 @@ async function exists(sql: string, params: unknown[]): Promise<boolean> {
 
 export async function isContact(ownerId: string, otherId: string): Promise<boolean> {
   if (ownerId === otherId) return false;
-  return exists(
-    'SELECT 1 FROM contacts WHERE owner_id = $1 AND contact_user_id = $2',
-    [ownerId, otherId],
-  );
+  return exists('SELECT 1 FROM contacts WHERE owner_id = $1 AND contact_user_id = $2', [
+    ownerId,
+    otherId,
+  ]);
 }
 
 export async function isMutualContact(a: string, b: string): Promise<boolean> {
   if (a === b) return false;
-  const [ab, ba] = await Promise.all([
-    isContact(a, b),
-    isContact(b, a),
-  ]);
+  const [ab, ba] = await Promise.all([isContact(a, b), isContact(b, a)]);
   return ab && ba;
 }
 

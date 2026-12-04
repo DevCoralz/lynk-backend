@@ -1,7 +1,11 @@
 import { systemPool } from '../../shared/db/pool.js';
 import { notFound } from '../../shared/lib/errors.js';
 import { emitToUser } from '../../shared/realtime/hub.js';
-import type { BotRow } from './service.js';
+export type WebhookTarget = {
+  id: string;
+  webhook_url: string | null;
+  webhook_secret: string | null;
+};
 
 type MessageLike = {
   id: string;
@@ -19,7 +23,8 @@ type Person = {
 };
 
 const UPDATE_TIMEOUT_MS = 5000;
-const WEBHOOK_ATTEMPTS = 3;
+// Attempts made inline, while the sender's request is still in flight.
+export const WEBHOOK_ATTEMPTS = 3;
 
 async function person(id: string): Promise<Person | null> {
   const { rows } = await systemPool.query(
@@ -39,14 +44,25 @@ async function mediaSummary(mediaId: string) {
 
 async function recordError(botId: string, message: string) {
   await systemPool
-    .query(
-      'UPDATE bots SET last_error_message = $2, last_error_at = now() WHERE id = $1',
-      [botId, message.slice(0, 500)],
-    )
+    .query('UPDATE bots SET last_error_message = $2, last_error_at = now() WHERE id = $1', [
+      botId,
+      message.slice(0, 500),
+    ])
     .catch(() => undefined);
 }
 
-async function deliverWebhook(bot: BotRow, updateId: string, payload: unknown): Promise<void> {
+/**
+ * Posts one update to a bot's webhook, retrying inline a few times. Returns
+ * whether the bot acknowledged it; a persistent failure is left for the
+ * webhook-delivery worker, which retries from the bot_updates queue.
+ */
+export async function deliverWebhook(
+  bot: WebhookTarget,
+  updateId: string,
+  payload: unknown,
+): Promise<boolean> {
+  if (!bot.webhook_url) return false;
+
   const headers: Record<string, string> = {
     'content-type': 'application/json',
     'x-lynk-bot-api-update-id': updateId,
@@ -55,7 +71,7 @@ async function deliverWebhook(bot: BotRow, updateId: string, payload: unknown): 
 
   for (let attempt = 0; attempt < WEBHOOK_ATTEMPTS; attempt += 1) {
     try {
-      const response = await fetch(bot.webhook_url!, {
+      const response = await fetch(bot.webhook_url, {
         method: 'POST',
         headers,
         body: JSON.stringify(payload),
@@ -64,15 +80,14 @@ async function deliverWebhook(bot: BotRow, updateId: string, payload: unknown): 
       });
 
       if (response.ok) {
-        await systemPool.query(
-          'UPDATE bot_updates SET delivered_at = now() WHERE update_id = $1',
-          [updateId],
-        );
+        await systemPool.query('UPDATE bot_updates SET delivered_at = now() WHERE update_id = $1', [
+          updateId,
+        ]);
         await systemPool.query(
           'UPDATE bots SET last_error_message = NULL, last_error_at = NULL WHERE id = $1',
           [bot.id],
         );
-        return;
+        return true;
       }
 
       await recordError(bot.id, `Webhook responded with ${response.status}`);
@@ -80,8 +95,25 @@ async function deliverWebhook(bot: BotRow, updateId: string, payload: unknown): 
       await recordError(bot.id, error instanceof Error ? error.message : 'Webhook failed');
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+    if (attempt + 1 < WEBHOOK_ATTEMPTS) {
+      await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+    }
   }
+
+  return false;
+}
+
+/** Counts one delivery pass so the retry worker knows this update was queued
+ * for a webhook (polling-only updates keep delivery_attempts at 0) and when to
+ * stop retrying it. */
+export async function markWebhookAttempt(updateId: string): Promise<void> {
+  await systemPool
+    .query(
+      `UPDATE bot_updates SET delivery_attempts = delivery_attempts + 1, last_attempt_at = now()
+       WHERE update_id = $1`,
+      [updateId],
+    )
+    .catch(() => undefined);
 }
 
 async function insertUpdate(
@@ -100,14 +132,15 @@ async function insertUpdate(
     JSON.stringify(payload),
   ]);
 
-  const { rows } = await systemPool.query('SELECT webhook_url FROM bots WHERE id = $1', [botId]);
-  const webhookUrl = rows[0]?.webhook_url as string | null;
-  if (webhookUrl) {
-    const bot = await systemPool.query(
-      `SELECT id, webhook_url, webhook_secret FROM bots WHERE id = $1`,
-      [botId],
-    );
-    void deliverWebhook(bot.rows[0] as BotRow, updateId, payload);
+  const { rows } = await systemPool.query(
+    'SELECT id, webhook_url, webhook_secret FROM bots WHERE id = $1',
+    [botId],
+  );
+  const bot = rows[0] as WebhookTarget | undefined;
+  if (bot?.webhook_url) {
+    await markWebhookAttempt(updateId);
+    // Best effort and non-blocking: the delivery worker retries failures.
+    void deliverWebhook(bot, updateId, payload).catch(() => undefined);
   }
 
   return { updateId, payload };
@@ -297,11 +330,7 @@ export async function dropPendingUpdates(botId: string): Promise<void> {
   await systemPool.query('DELETE FROM bot_updates WHERE bot_id = $1', [botId]);
 }
 
-export async function setWebhook(
-  botId: string,
-  url: string,
-  secret: string | null,
-): Promise<void> {
+export async function setWebhook(botId: string, url: string, secret: string | null): Promise<void> {
   await systemPool.query(
     `UPDATE bots SET webhook_url = $2, webhook_secret = $3,
             last_error_message = NULL, last_error_at = NULL, updated_at = now()
@@ -320,8 +349,8 @@ export async function clearWebhook(botId: string): Promise<void> {
 }
 
 export async function setBotCommands(botId: string, commands: unknown): Promise<void> {
-  await systemPool.query(
-    'UPDATE bots SET commands = $2, updated_at = now() WHERE id = $1',
-    [botId, JSON.stringify(commands)],
-  );
+  await systemPool.query('UPDATE bots SET commands = $2, updated_at = now() WHERE id = $1', [
+    botId,
+    JSON.stringify(commands),
+  ]);
 }

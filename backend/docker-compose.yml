@@ -1,0 +1,59 @@
+# Local stack: Postgres with both roles, migrations, then the API.
+#
+#   cd backend
+#   docker compose up --build     # API on http://localhost:3000
+#   docker compose down -v        # stop and drop the database
+#
+# Without Docker, `npm run build && node scripts/demo-server.mjs` starts the same
+# thing on a throw-away embedded Postgres.
+name: lynk
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: lynk
+      POSTGRES_PASSWORD: lynk_dev_password
+      POSTGRES_DB: lynk
+    volumes:
+      - lynk-db:/var/lib/postgresql/data
+      # Creates lynk_app, the restricted role every user query runs under.
+      - ./scripts/local-db-setup.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
+    ports:
+      - '5432:5432'
+    healthcheck:
+      # Over TCP, so the socket-only server the entrypoint runs while applying
+      # the init scripts does not count as ready.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U lynk -d lynk']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOST: 0.0.0.0
+      DATABASE_URL: postgres://lynk:lynk_dev_password@db:5432/lynk
+      APP_DATABASE_URL: postgres://lynk_app:lynk_app_dev_password@db:5432/lynk
+      # Development default only. Override anything shared from the shell:
+      #   JWT_SECRET=$(openssl rand -hex 32) docker compose up --build
+      JWT_SECRET: ${JWT_SECRET:-dev_only_change_me_0123456789abcdef0123456789abcdef}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:3000}
+      # '*' expands to the local origins only (see src/shared/config.ts).
+      CORS_ORIGINS: '${CORS_ORIGINS:-*}'
+      BCRYPT_ROUNDS: ${BCRYPT_ROUNDS:-10}
+    # Migrations are idempotent, so running them on start keeps the database in
+    # step with the image. Only the API runs them: with more than one replica
+    # this belongs in a separate step.
+    command: ['sh', '-c', 'node dist/shared/db/migrate.js && node dist/server.js']
+    ports:
+      - '3000:3000'
+    restart: unless-stopped
+
+volumes:
+  lynk-db:

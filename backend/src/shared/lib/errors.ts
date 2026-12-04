@@ -21,7 +21,8 @@ export const unauthorized = (message = 'Authentication required') =>
 export const forbidden = (message = 'You do not have access to this resource') =>
   new HttpError(403, ERROR_CODES.FORBIDDEN, message);
 
-export const notFound = (message = 'Resource not found') => new HttpError(404, ERROR_CODES.NOT_FOUND, message);
+export const notFound = (message = 'Resource not found') =>
+  new HttpError(404, ERROR_CODES.NOT_FOUND, message);
 
 export const conflict = (message: string) => new HttpError(409, ERROR_CODES.CONFLICT, message);
 

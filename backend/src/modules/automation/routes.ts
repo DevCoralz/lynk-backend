@@ -7,12 +7,20 @@ import {
   updateFlowBodySchema,
   setVariableBodySchema,
 } from './schemas.js';
-import { badRequest } from '../../shared/lib/errors.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
 import {
-  createFlow, deleteFlow, getFlow, listFlows, listRuns, listVariables,
-  publishBot, setVariable, deleteVariable, testFlow, updateFlow, discoverBots,
+  createFlow,
+  deleteFlow,
+  listFlows,
+  listRuns,
+  listVariables,
+  publishBot,
+  setVariable,
+  deleteVariable,
+  testFlow,
+  updateFlow,
+  discoverBots,
 } from './service.js';
 
 export async function botAutomationRoutes(app: FastifyInstance): Promise<void> {

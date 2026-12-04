@@ -5,7 +5,6 @@ import {
   channelsQuerySchema,
   channelPostsQuerySchema,
   codeParamSchema,
-  commentsQuerySchema,
   createChannelBodySchema,
   createCommentBodySchema,
   createPostBodySchema,
@@ -19,17 +18,6 @@ import { badRequest, conflict, forbidden, notFound } from '../../shared/lib/erro
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
 
-async function loadChannel(id: string) {
-  const { rows } = await systemPool.query(
-    `SELECT c.*, (SELECT count(*)::int FROM channel_followers f WHERE f.channel_id = c.id) AS follower_count,
-            EXISTS (SELECT 1 FROM channel_followers f WHERE f.channel_id = c.id AND f.user_id = $2) AS following
-     FROM channels c WHERE c.id = $1`, [id, /*placeholder*/ '00000000-0000-0000-0000-000000000000'],
-  );
-  // re-query with proper user below is not possible here; callers pass userId. So instead do two-step.
-  return rows[0];
-}
-
-// The above helper is awkward with user context; do explicit queries in handlers instead.
 export async function channelRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authMiddleware);
   app.addHook('preHandler', requireProfileSetup);
@@ -60,8 +48,12 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
                EXISTS (SELECT 1 FROM channel_followers f WHERE f.channel_id = c.id AND f.user_id = $1) AS following
                FROM channels c WHERE (c.is_public = true OR EXISTS (SELECT 1 FROM channel_followers f WHERE f.channel_id = c.id AND f.user_id = $1))`;
     const params: unknown[] = [user_id];
-    if (query.mine) sql += ` AND EXISTS (SELECT 1 FROM channel_followers f WHERE f.channel_id = c.id AND f.user_id = $1 AND f.role IN ('owner','admin'))`;
-    if (query.q) { params.push(`%${query.q}%`); sql += ` AND (c.name ILIKE $${params.length} OR c.username ILIKE $${params.length})`; }
+    if (query.mine)
+      sql += ` AND EXISTS (SELECT 1 FROM channel_followers f WHERE f.channel_id = c.id AND f.user_id = $1 AND f.role IN ('owner','admin'))`;
+    if (query.q) {
+      params.push(`%${query.q}%`);
+      sql += ` AND (c.name ILIKE $${params.length} OR c.username ILIKE $${params.length})`;
+    }
     sql += ` ORDER BY c.created_at DESC LIMIT 50`;
     const { rows } = await systemPool.query(sql, params);
     return reply.send({ channels: rows });
@@ -73,11 +65,13 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
     const { rows } = await systemPool.query(
       `SELECT c.*, (SELECT count(*)::int FROM channel_followers f WHERE f.channel_id = c.id) AS follower_count,
               EXISTS (SELECT 1 FROM channel_followers f WHERE f.channel_id = c.id AND f.user_id = $2) AS following
-       FROM channels c WHERE c.id = $1`, [params.id, user_id],
+       FROM channels c WHERE c.id = $1`,
+      [params.id, user_id],
     );
     if (!rows[0]) throw notFound('Channel not found');
     const channel = rows[0];
-    if (!channel.is_public && !channel.following) throw forbidden('You do not have access to this channel');
+    if (!channel.is_public && !channel.following)
+      throw forbidden('You do not have access to this channel');
     return reply.send({ channel });
   });
 
@@ -88,22 +82,35 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
 
     const { rows: perm } = await systemPool.query(
       `SELECT f.role FROM channel_followers f JOIN channels c ON c.id = f.channel_id
-       WHERE f.channel_id = $1 AND f.user_id = $2`, [params.id, user_id],
+       WHERE f.channel_id = $1 AND f.user_id = $2`,
+      [params.id, user_id],
     );
     if (!perm[0]) {
-      const { rows: exists } = await systemPool.query('SELECT id FROM channels WHERE id = $1', [params.id]);
+      const { rows: exists } = await systemPool.query('SELECT id FROM channels WHERE id = $1', [
+        params.id,
+      ]);
       if (!exists[0]) throw notFound('Channel not found');
       throw forbidden();
     }
     if (!['owner', 'admin'].includes(perm[0].role)) throw forbidden();
 
-    const sets: string[] = []; const vals: unknown[] = [];
-    if (body.name !== undefined) { vals.push(body.name); sets.push(`name = $${vals.length}`); }
-    if (body.description !== undefined) { vals.push(body.description); sets.push(`description = $${vals.length}`); }
+    const sets: string[] = [];
+    const vals: unknown[] = [];
+    if (body.name !== undefined) {
+      vals.push(body.name);
+      sets.push(`name = $${vals.length}`);
+    }
+    if (body.description !== undefined) {
+      vals.push(body.description);
+      sets.push(`description = $${vals.length}`);
+    }
     if (!sets.length) throw badRequest('No fields to update');
     vals.push(params.id);
     const { rows } = await withUser(user_id, (client) =>
-      client.query(`UPDATE channels SET ${sets.join(',')}, updated_at = now() WHERE id = $${vals.length} RETURNING *`, vals),
+      client.query(
+        `UPDATE channels SET ${sets.join(',')}, updated_at = now() WHERE id = $${vals.length} RETURNING *`,
+        vals,
+      ),
     );
     return reply.send({ channel: rows[0] });
   });
@@ -111,7 +118,9 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
   app.delete('/channels/:id', async (request, reply) => {
     const { user_id } = currentUser(request);
     const params = idParamSchema.parse(request.params);
-    const { rows } = await systemPool.query('SELECT owner_id FROM channels WHERE id = $1', [params.id]);
+    const { rows } = await systemPool.query('SELECT owner_id FROM channels WHERE id = $1', [
+      params.id,
+    ]);
     if (!rows[0]) throw notFound('Channel not found');
     if (rows[0].owner_id !== user_id) throw forbidden();
     await withUser(user_id, (client) =>
@@ -123,15 +132,23 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
   app.post('/channels/:id/follow', async (request, reply) => {
     const { user_id } = currentUser(request);
     const params = idParamSchema.parse(request.params);
-    const { rows } = await systemPool.query('SELECT is_public FROM channels WHERE id = $1', [params.id]);
+    const { rows } = await systemPool.query('SELECT is_public FROM channels WHERE id = $1', [
+      params.id,
+    ]);
     if (!rows[0]) throw notFound('Channel not found');
     if (!rows[0].is_public) {
-      const { rows: f } = await systemPool.query('SELECT 1 FROM channel_followers WHERE channel_id = $1 AND user_id = $2', [params.id, user_id]);
+      const { rows: f } = await systemPool.query(
+        'SELECT 1 FROM channel_followers WHERE channel_id = $1 AND user_id = $2',
+        [params.id, user_id],
+      );
       if (!f[0]) throw forbidden('This channel is private');
     }
     try {
       await withUser(user_id, (client) =>
-        client.query(`INSERT INTO channel_followers (channel_id, user_id) VALUES ($1,$2)`, [params.id, user_id]),
+        client.query(`INSERT INTO channel_followers (channel_id, user_id) VALUES ($1,$2)`, [
+          params.id,
+          user_id,
+        ]),
       );
     } catch {
       throw conflict('Already following');
@@ -145,7 +162,10 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
     const { rows } = await systemPool.query('SELECT id FROM channels WHERE id = $1', [params.id]);
     if (!rows[0]) throw notFound('Channel not found');
     await withUser(user_id, (client) =>
-      client.query('DELETE FROM channel_followers WHERE channel_id = $1 AND user_id = $2 AND role = \'follower\'', [params.id, user_id]),
+      client.query(
+        "DELETE FROM channel_followers WHERE channel_id = $1 AND user_id = $2 AND role = 'follower'",
+        [params.id, user_id],
+      ),
     );
     return reply.status(204).send();
   });
@@ -154,16 +174,22 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
     const { user_id } = currentUser(request);
     const params = idParamSchema.parse(request.params);
     const query = channelPostsQuerySchema.parse(request.query);
-    const { rows: ch } = await systemPool.query('SELECT is_public FROM channels WHERE id = $1', [params.id]);
+    const { rows: ch } = await systemPool.query('SELECT is_public FROM channels WHERE id = $1', [
+      params.id,
+    ]);
     if (!ch[0]) throw notFound('Channel not found');
     if (!ch[0].is_public) {
-      const { rows: f } = await systemPool.query('SELECT 1 FROM channel_followers WHERE channel_id = $1 AND user_id = $2', [params.id, user_id]);
+      const { rows: f } = await systemPool.query(
+        'SELECT 1 FROM channel_followers WHERE channel_id = $1 AND user_id = $2',
+        [params.id, user_id],
+      );
       if (!f[0]) throw forbidden('You do not have access to this channel');
     }
     const { rows } = await systemPool.query(
       `SELECT p.*, (SELECT count(*)::int FROM channel_reactions r WHERE r.post_id = p.id) AS reaction_count
        FROM channel_posts p WHERE p.channel_id = $1
-       ORDER BY p.created_at DESC LIMIT $2`, [params.id, query.limit],
+       ORDER BY p.created_at DESC LIMIT $2`,
+      [params.id, query.limit],
     );
     return reply.send({ posts: rows });
   });
@@ -174,10 +200,13 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
     const body = createPostBodySchema.parse(request.body);
     if (!body.text && !body.media_id) throw badRequest('text or media required');
 
-    const { rows: exists } = await systemPool.query('SELECT id FROM channels WHERE id = $1', [params.id]);
+    const { rows: exists } = await systemPool.query('SELECT id FROM channels WHERE id = $1', [
+      params.id,
+    ]);
     if (!exists[0]) throw notFound('Channel not found');
     const { rows: perm } = await systemPool.query(
-      `SELECT role FROM channel_followers WHERE channel_id = $1 AND user_id = $2`, [params.id, user_id],
+      `SELECT role FROM channel_followers WHERE channel_id = $1 AND user_id = $2`,
+      [params.id, user_id],
     );
     if (!perm[0] || !['owner', 'admin'].includes(perm[0].role)) throw forbidden();
 
@@ -194,12 +223,21 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
     const { user_id } = currentUser(request);
     const params = idParamSchema.parse(request.params);
     const body = reactBodySchema.parse(request.body);
-    const { rows: post } = await systemPool.query('SELECT channel_id FROM channel_posts WHERE id = $1', [params.id]);
+    const { rows: post } = await systemPool.query(
+      'SELECT channel_id FROM channel_posts WHERE id = $1',
+      [params.id],
+    );
     if (!post[0]) throw notFound('Post not found');
-    const { rows: ch } = await systemPool.query('SELECT is_public, reactions_enabled, allowed_reactions FROM channels WHERE id = $1', [post[0].channel_id]);
+    const { rows: ch } = await systemPool.query(
+      'SELECT is_public, reactions_enabled, allowed_reactions FROM channels WHERE id = $1',
+      [post[0].channel_id],
+    );
     if (!ch[0]) throw notFound('Channel not found');
     if (!ch[0].is_public) {
-      const { rows: f } = await systemPool.query('SELECT 1 FROM channel_followers WHERE channel_id = $1 AND user_id = $2', [post[0].channel_id, user_id]);
+      const { rows: f } = await systemPool.query(
+        'SELECT 1 FROM channel_followers WHERE channel_id = $1 AND user_id = $2',
+        [post[0].channel_id, user_id],
+      );
       if (!f[0]) throw forbidden('You do not have access to this channel');
     }
     if (ch[0].reactions_enabled === false) throw forbidden('Reactions disabled');
@@ -220,9 +258,15 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
     const { user_id } = currentUser(request);
     const params = idParamSchema.parse(request.params);
     const body = avatarBodySchema.parse(request.body);
-    const { rows: perm } = await systemPool.query('SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [params.id, user_id]);
-    if (!perm[0] || !['owner','admin'].includes(perm[0].role)) throw forbidden();
-    await systemPool.query('UPDATE channels SET avatar_media_id=$2, updated_at=now() WHERE id=$1', [params.id, body.media_id]);
+    const { rows: perm } = await systemPool.query(
+      'SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2',
+      [params.id, user_id],
+    );
+    if (!perm[0] || !['owner', 'admin'].includes(perm[0].role)) throw forbidden();
+    await systemPool.query('UPDATE channels SET avatar_media_id=$2, updated_at=now() WHERE id=$1', [
+      params.id,
+      body.media_id,
+    ]);
     return reply.send({ ok: true });
   });
 
@@ -230,25 +274,39 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
   app.post('/channels/:id/invite-link', async (request, reply) => {
     const { user_id } = currentUser(request);
     const params = idParamSchema.parse(request.params);
-    const { rows: perm } = await systemPool.query('SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [params.id, user_id]);
-    if (!perm[0] || !['owner','admin'].includes(perm[0].role)) throw forbidden();
+    const { rows: perm } = await systemPool.query(
+      'SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2',
+      [params.id, user_id],
+    );
+    if (!perm[0] || !['owner', 'admin'].includes(perm[0].role)) throw forbidden();
     const code = Math.random().toString(36).slice(2, 10);
-    await systemPool.query('UPDATE channels SET invite_code=$2, updated_at=now() WHERE id=$1', [params.id, code]);
+    await systemPool.query('UPDATE channels SET invite_code=$2, updated_at=now() WHERE id=$1', [
+      params.id,
+      code,
+    ]);
     return reply.send({ code, url: `lynk.app/join/${code}` });
   });
 
   app.delete('/channels/:id/invite-link', async (request, reply) => {
     const { user_id } = currentUser(request);
     const params = idParamSchema.parse(request.params);
-    const { rows: perm } = await systemPool.query('SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [params.id, user_id]);
-    if (!perm[0] || !['owner','admin'].includes(perm[0].role)) throw forbidden();
-    await systemPool.query('UPDATE channels SET invite_code=NULL, updated_at=now() WHERE id=$1', [params.id]);
+    const { rows: perm } = await systemPool.query(
+      'SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2',
+      [params.id, user_id],
+    );
+    if (!perm[0] || !['owner', 'admin'].includes(perm[0].role)) throw forbidden();
+    await systemPool.query('UPDATE channels SET invite_code=NULL, updated_at=now() WHERE id=$1', [
+      params.id,
+    ]);
     return reply.status(204).send();
   });
 
   app.get('/channels/join/:code', async (request, reply) => {
     const params = codeParamSchema.parse(request.params);
-    const { rows } = await systemPool.query('SELECT id, name, avatar_media_id, description, is_public FROM channels WHERE invite_code=$1', [params.code]);
+    const { rows } = await systemPool.query(
+      'SELECT id, name, avatar_media_id, description, is_public FROM channels WHERE invite_code=$1',
+      [params.code],
+    );
     if (!rows[0]) throw notFound('Invite not found');
     return reply.send({ preview: rows[0] });
   });
@@ -256,16 +314,26 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
   app.post('/channels/join/:code', async (request, reply) => {
     const { user_id } = currentUser(request);
     const params = codeParamSchema.parse(request.params);
-    const { rows } = await systemPool.query('SELECT id FROM channels WHERE invite_code=$1', [params.code]);
+    const { rows } = await systemPool.query('SELECT id FROM channels WHERE invite_code=$1', [
+      params.code,
+    ]);
     if (!rows[0]) throw notFound('Invite not found');
     const cid = rows[0].id;
     try {
       await withUser(user_id, (client) =>
-        client.query(`INSERT INTO channel_followers (channel_id, user_id) VALUES ($1,$2)`, [cid, user_id]),
+        client.query(`INSERT INTO channel_followers (channel_id, user_id) VALUES ($1,$2)`, [
+          cid,
+          user_id,
+        ]),
       );
-    } catch { /* already */ }
+    } catch {
+      /* already */
+    }
     // record follow event
-    await systemPool.query(`INSERT INTO channel_follower_events (channel_id, user_id, event) VALUES ($1,$2,'followed')`, [cid, user_id]);
+    await systemPool.query(
+      `INSERT INTO channel_follower_events (channel_id, user_id, event) VALUES ($1,$2,'followed')`,
+      [cid, user_id],
+    );
     return reply.send({ joined: true, channel_id: cid });
   });
 
@@ -274,12 +342,21 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
     const { user_id } = currentUser(request);
     const params = idParamSchema.parse(request.params);
     const body = createCommentBodySchema.parse(request.body);
-    const { rows: post } = await systemPool.query('SELECT channel_id FROM channel_posts WHERE id=$1', [params.id]);
+    const { rows: post } = await systemPool.query(
+      'SELECT channel_id FROM channel_posts WHERE id=$1',
+      [params.id],
+    );
     if (!post[0]) throw notFound('Post not found');
-    const { rows: ch } = await systemPool.query('SELECT is_public, comments_enabled FROM channels WHERE id=$1', [post[0].channel_id]);
+    const { rows: ch } = await systemPool.query(
+      'SELECT is_public, comments_enabled FROM channels WHERE id=$1',
+      [post[0].channel_id],
+    );
     if (!ch[0]) throw notFound('Channel not found');
     if (!ch[0].is_public) {
-      const { rows: f } = await systemPool.query('SELECT 1 FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [post[0].channel_id, user_id]);
+      const { rows: f } = await systemPool.query(
+        'SELECT 1 FROM channel_followers WHERE channel_id=$1 AND user_id=$2',
+        [post[0].channel_id, user_id],
+      );
       if (!f[0]) throw forbidden();
     }
     if (ch[0].comments_enabled === false) throw forbidden('Comments disabled');
@@ -303,21 +380,34 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
   app.delete('/channels/posts/:id/comments/:comment_id', async (request, reply) => {
     const { user_id } = currentUser(request);
     const params = postAndCommentParamSchema.parse(request.params);
-    const { rows: c } = await systemPool.query('SELECT author_id, post_id FROM channel_post_comments WHERE id=$1', [params.comment_id]);
+    const { rows: c } = await systemPool.query(
+      'SELECT author_id, post_id FROM channel_post_comments WHERE id=$1',
+      [params.comment_id],
+    );
     if (!c[0]) throw notFound('Comment not found');
     // admin check
-    const { rows: post } = await systemPool.query('SELECT channel_id FROM channel_posts WHERE id=$1', [params.id]);
-    const { rows: perm } = await systemPool.query('SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [post[0].channel_id, user_id]);
-    const isAdmin = perm[0] && ['owner','admin'].includes(perm[0].role);
+    const { rows: post } = await systemPool.query(
+      'SELECT channel_id FROM channel_posts WHERE id=$1',
+      [params.id],
+    );
+    const { rows: perm } = await systemPool.query(
+      'SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2',
+      [post[0].channel_id, user_id],
+    );
+    const isAdmin = perm[0] && ['owner', 'admin'].includes(perm[0].role);
     if (c[0].author_id !== user_id && !isAdmin) throw forbidden();
-    await systemPool.query('UPDATE channel_post_comments SET deleted_at=now() WHERE id=$1', [params.comment_id]);
+    await systemPool.query('UPDATE channel_post_comments SET deleted_at=now() WHERE id=$1', [
+      params.comment_id,
+    ]);
     return reply.status(204).send();
   });
 
   // ---- view count
   app.post('/channels/posts/:id/view', async (request, reply) => {
     const params = idParamSchema.parse(request.params);
-    await systemPool.query('UPDATE channel_posts SET view_count = view_count + 1 WHERE id=$1', [params.id]);
+    await systemPool.query('UPDATE channel_posts SET view_count = view_count + 1 WHERE id=$1', [
+      params.id,
+    ]);
     return reply.status(204).send();
   });
 
@@ -325,21 +415,30 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
   app.get('/channels/:id/analytics', async (request, reply) => {
     const { user_id } = currentUser(request);
     const params = idParamSchema.parse(request.params);
-    const { rows: perm } = await systemPool.query('SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [params.id, user_id]);
-    if (!perm[0] || !['owner','admin'].includes(perm[0].role)) throw forbidden();
-    const { rows: followers } = await systemPool.query('SELECT count(*)::int AS total FROM channel_followers WHERE channel_id=$1', [params.id]);
+    const { rows: perm } = await systemPool.query(
+      'SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2',
+      [params.id, user_id],
+    );
+    if (!perm[0] || !['owner', 'admin'].includes(perm[0].role)) throw forbidden();
+    const { rows: followers } = await systemPool.query(
+      'SELECT count(*)::int AS total FROM channel_followers WHERE channel_id=$1',
+      [params.id],
+    );
     const { rows: growth } = await systemPool.query(
       `SELECT date_trunc('day', created_at)::date AS date, count(*)::int AS count
        FROM channel_follower_events WHERE channel_id=$1 AND event='followed'
-       GROUP BY 1 ORDER BY 1 DESC LIMIT 30`, [params.id],
+       GROUP BY 1 ORDER BY 1 DESC LIMIT 30`,
+      [params.id],
     );
     const { rows: topPosts } = await systemPool.query(
       `SELECT id, view_count, (SELECT count(*)::int FROM channel_reactions r WHERE r.post_id=p.id) AS reactions,
               (SELECT count(*)::int FROM channel_post_comments c WHERE c.post_id=p.id AND c.deleted_at IS NULL) AS comments
-       FROM channel_posts p WHERE channel_id=$1 ORDER BY view_count DESC LIMIT 10`, [params.id],
+       FROM channel_posts p WHERE channel_id=$1 ORDER BY view_count DESC LIMIT 10`,
+      [params.id],
     );
     const { rows: avg } = await systemPool.query(
-      `SELECT coalesce(avg(view_count),0)::float AS avg_views FROM channel_posts WHERE channel_id=$1`, [params.id],
+      `SELECT coalesce(avg(view_count),0)::float AS avg_views FROM channel_posts WHERE channel_id=$1`,
+      [params.id],
     );
     return reply.send({
       followers_total: followers[0].total,
@@ -352,12 +451,23 @@ export async function channelRoutes(app: FastifyInstance): Promise<void> {
   app.get('/channels/:id/analytics/posts/:post_id', async (request, reply) => {
     const { user_id } = currentUser(request);
     const params = channelAndPostParamSchema.parse(request.params);
-    const { rows: perm } = await systemPool.query('SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2', [params.id, user_id]);
-    if (!perm[0] || !['owner','admin'].includes(perm[0].role)) throw forbidden();
-    const { rows: post } = await systemPool.query('SELECT view_count FROM channel_posts WHERE id=$1', [params.post_id]);
-    const { rows: reactions } = await systemPool.query('SELECT emoji, count(*)::int AS count FROM channel_reactions WHERE post_id=$1 GROUP BY emoji', [params.post_id]);
-    const { rows: cc } = await systemPool.query('SELECT count(*)::int AS count FROM channel_post_comments WHERE post_id=$1 AND deleted_at IS NULL', [params.post_id]);
+    const { rows: perm } = await systemPool.query(
+      'SELECT role FROM channel_followers WHERE channel_id=$1 AND user_id=$2',
+      [params.id, user_id],
+    );
+    if (!perm[0] || !['owner', 'admin'].includes(perm[0].role)) throw forbidden();
+    const { rows: post } = await systemPool.query(
+      'SELECT view_count FROM channel_posts WHERE id=$1',
+      [params.post_id],
+    );
+    const { rows: reactions } = await systemPool.query(
+      'SELECT emoji, count(*)::int AS count FROM channel_reactions WHERE post_id=$1 GROUP BY emoji',
+      [params.post_id],
+    );
+    const { rows: cc } = await systemPool.query(
+      'SELECT count(*)::int AS count FROM channel_post_comments WHERE post_id=$1 AND deleted_at IS NULL',
+      [params.post_id],
+    );
     return reply.send({ views: post[0]?.view_count ?? 0, reactions, comment_count: cc[0].count });
   });
-
 }

@@ -145,9 +145,7 @@ try {
   check('media has an owner policy', policyNames.includes('media_own'));
   check('media has a participant read policy', policyNames.includes('media_select_participant'));
 
-  const rls = await schema.query(
-    `SELECT relrowsecurity FROM pg_class WHERE relname = 'media'`,
-  );
+  const rls = await schema.query(`SELECT relrowsecurity FROM pg_class WHERE relname = 'media'`);
   check('RLS is enabled on media', rls.rows[0]?.relrowsecurity === true);
   await schema.end();
 
@@ -219,16 +217,10 @@ try {
     503,
   );
 
-  checkStatus(
-    'media requires authentication',
-    await call('POST', '/api/v1/media/upload'),
-    401,
-  );
+  checkStatus('media requires authentication', await call('POST', '/api/v1/media/upload'), 401);
 
   console.log('\nrow level security');
-  const leaked = await withUser(userB.user.id, (client) =>
-    client.query('SELECT id FROM media'),
-  );
+  const leaked = await withUser(userB.user.id, (client) => client.query('SELECT id FROM media'));
   check('media rows are invisible to another user', leaked.rows.length === 0);
 
   let spoofBlocked = false;

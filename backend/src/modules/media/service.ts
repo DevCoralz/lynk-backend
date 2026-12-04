@@ -1,6 +1,6 @@
 import { config } from '../../shared/config.js';
 import { withUser, systemPool } from '../../shared/db/pool.js';
-import { badRequest, forbidden, notFound } from '../../shared/lib/errors.js';
+import { badRequest, notFound } from '../../shared/lib/errors.js';
 import { uploadToChannel, downloadFromChannel, deleteFromChannel } from '../../shared/telegram.js';
 
 export type MediaRow = {
@@ -46,7 +46,13 @@ export function sniffMime(data: Buffer): string | null {
   if (!data || data.length === 0) return null;
 
   // Images
-  if (data.length >= 8 && data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) {
+  if (
+    data.length >= 8 &&
+    data[0] === 0x89 &&
+    data[1] === 0x50 &&
+    data[2] === 0x4e &&
+    data[3] === 0x47
+  ) {
     return 'image/png';
   }
   if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) {
@@ -56,18 +62,31 @@ export function sniffMime(data: Buffer): string | null {
     const head = data.toString('ascii', 0, 6);
     if (head === 'GIF87a' || head === 'GIF89a') return 'image/gif';
   }
-  if (data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') {
+  if (
+    data.length >= 12 &&
+    data.toString('ascii', 0, 4) === 'RIFF' &&
+    data.toString('ascii', 8, 12) === 'WEBP'
+  ) {
     return 'image/webp';
   }
   if (data.length >= 2 && data[0] === 0x42 && data[1] === 0x4d) {
     return 'image/bmp';
   }
   // TIFF: II*\0 or MM\0*
-  if (data.length >= 4 && ((data[0] === 0x49 && data[1] === 0x49 && data[2] === 0x2a && data[3] === 0x00) ||
-      (data[0] === 0x4d && data[1] === 0x4d && data[2] === 0x00 && data[3] === 0x2a))) {
+  if (
+    data.length >= 4 &&
+    ((data[0] === 0x49 && data[1] === 0x49 && data[2] === 0x2a && data[3] === 0x00) ||
+      (data[0] === 0x4d && data[1] === 0x4d && data[2] === 0x00 && data[3] === 0x2a))
+  ) {
     return 'image/tiff';
   }
-  if (data.length >= 4 && data[0] === 0x00 && data[1] === 0x00 && data[2] === 0x01 && data[3] === 0x00) {
+  if (
+    data.length >= 4 &&
+    data[0] === 0x00 &&
+    data[1] === 0x00 &&
+    data[2] === 0x01 &&
+    data[3] === 0x00
+  ) {
     return 'image/x-icon';
   }
 
@@ -75,8 +94,15 @@ export function sniffMime(data: Buffer): string | null {
   if (data.length >= 12 && data.toString('ascii', 4, 8) === 'ftyp') {
     const brand = data.toString('ascii', 8, 12).toLowerCase();
     if (brand === 'avif') return 'image/avif';
-    if (brand === 'heic' || brand === 'heix' || brand === 'hevc' || brand === 'hevx' ||
-        brand === 'mif1' || brand === 'msf1') return 'image/heic';
+    if (
+      brand === 'heic' ||
+      brand === 'heix' ||
+      brand === 'hevc' ||
+      brand === 'hevx' ||
+      brand === 'mif1' ||
+      brand === 'msf1'
+    )
+      return 'image/heic';
     if (brand === 'qt  ' || brand.startsWith('qt')) return 'video/quicktime';
     if (brand.startsWith('m4a') || brand === 'm4b ' || brand === 'm4p ') return 'audio/mp4';
     if (brand.startsWith('3gp') || brand.startsWith('3g2')) return 'video/3gpp';
@@ -95,15 +121,27 @@ export function sniffMime(data: Buffer): string | null {
     return 'application/gzip';
   }
   // 7z
-  if (data.length >= 6 &&
-      data[0] === 0x37 && data[1] === 0x7a && data[2] === 0xbc &&
-      data[3] === 0xaf && data[4] === 0x27 && data[5] === 0x1c) {
+  if (
+    data.length >= 6 &&
+    data[0] === 0x37 &&
+    data[1] === 0x7a &&
+    data[2] === 0xbc &&
+    data[3] === 0xaf &&
+    data[4] === 0x27 &&
+    data[5] === 0x1c
+  ) {
     return 'application/x-7z-compressed';
   }
   // RAR
-  if (data.length >= 6 &&
-      data[0] === 0x52 && data[1] === 0x61 && data[2] === 0x72 &&
-      data[3] === 0x21 && data[4] === 0x1a && data[5] === 0x07) {
+  if (
+    data.length >= 6 &&
+    data[0] === 0x52 &&
+    data[1] === 0x61 &&
+    data[2] === 0x72 &&
+    data[3] === 0x21 &&
+    data[4] === 0x1a &&
+    data[5] === 0x07
+  ) {
     return 'application/vnd.rar';
   }
 
@@ -121,11 +159,23 @@ export function sniffMime(data: Buffer): string | null {
     if (form === 'AVI ') return 'video/x-msvideo';
   }
   // Matroska / WebM
-  if (data.length >= 4 && data[0] === 0x1a && data[1] === 0x45 && data[2] === 0xdf && data[3] === 0xa3) {
+  if (
+    data.length >= 4 &&
+    data[0] === 0x1a &&
+    data[1] === 0x45 &&
+    data[2] === 0xdf &&
+    data[3] === 0xa3
+  ) {
     return 'video/webm';
   }
   // FLV
-  if (data.length >= 4 && data[0] === 0x46 && data[1] === 0x4c && data[2] === 0x56 && data[3] === 0x01) {
+  if (
+    data.length >= 4 &&
+    data[0] === 0x46 &&
+    data[1] === 0x4c &&
+    data[2] === 0x56 &&
+    data[3] === 0x01
+  ) {
     return 'video/x-flv';
   }
   // MPEG-TS: sync byte 0x47 repeated every 188 bytes
@@ -205,14 +255,25 @@ export async function uploadMedia(
       `INSERT INTO media (uploader_id, telegram_message_id, file_name, mime_type, size_bytes, kind, edited_from)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING ${MEDIA_COLUMNS}`,
-      [userId, telegramMessageId.toString(), fileName, mimeType, data.length, kindFromMime(mimeType), editedFrom || null],
+      [
+        userId,
+        telegramMessageId.toString(),
+        fileName,
+        mimeType,
+        data.length,
+        kindFromMime(mimeType),
+        editedFrom || null,
+      ],
     );
     return rows[0] as MediaRow;
   });
 }
 
 /** Fetch media bytes. Access check: uploader or participant in a conversation using it. */
-export async function downloadMedia(userId: string, mediaId: string): Promise<{ row: MediaRow; data: Buffer }> {
+export async function downloadMedia(
+  userId: string,
+  mediaId: string,
+): Promise<{ row: MediaRow; data: Buffer }> {
   // Access check via system pool (cross-user read).
   const { rows } = await systemPool.query(
     `SELECT m.id, m.uploader_id, m.telegram_message_id, m.file_name, m.mime_type,

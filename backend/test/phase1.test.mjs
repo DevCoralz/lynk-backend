@@ -215,7 +215,11 @@ try {
   check('login reports unverified email', loginA.json().requiresEmailVerification === true);
 
   console.log('\nauthentication guard');
-  const meAnon = checkStatus('GET /auth/me without token returns 401', await call('GET', '/api/v1/auth/me'), 401);
+  const meAnon = checkStatus(
+    'GET /auth/me without token returns 401',
+    await call('GET', '/api/v1/auth/me'),
+    401,
+  );
   check('401 body uses the error envelope', meAnon.json().error?.code === 'UNAUTHORIZED');
   checkStatus(
     'GET /auth/me with a garbage token returns 401',
@@ -273,7 +277,9 @@ try {
   );
   checkStatus(
     'reuse revokes the whole token family',
-    await call('POST', '/api/v1/auth/refresh', { payload: { refreshToken: tokensA2.refreshToken } }),
+    await call('POST', '/api/v1/auth/refresh', {
+      payload: { refreshToken: tokensA2.refreshToken },
+    }),
     401,
   );
 
@@ -300,7 +306,11 @@ try {
     'PATCH /users/me updates the profile',
     await call('PATCH', '/api/v1/users/me', {
       token: tokensC.accessToken,
-      payload: { name: 'Ava Stone', bio: 'Building Lynk.', profilePic: 'https://example.com/a.png' },
+      payload: {
+        name: 'Ava Stone',
+        bio: 'Building Lynk.',
+        profilePic: 'https://example.com/a.png',
+      },
     }),
     200,
   );
@@ -366,10 +376,11 @@ try {
   console.log('\nrow level security');
   const noContext = await appPool.query('SELECT count(*)::int AS n FROM users');
   check('app role sees no rows without a user context', noContext.rows[0].n === 0);
-  const ownRows = await withUser(userIdA, (client) =>
-    client.query('SELECT id, email FROM users'),
+  const ownRows = await withUser(userIdA, (client) => client.query('SELECT id, email FROM users'));
+  check(
+    'app role sees only its own row',
+    ownRows.rows.length === 1 && ownRows.rows[0].id === userIdA,
   );
-  check('app role sees only its own row', ownRows.rows.length === 1 && ownRows.rows[0].id === userIdA);
   const otherRow = await withUser(userIdA, (client) =>
     client.query('SELECT id FROM users WHERE id = $1', [regB.json().user.id]),
   );

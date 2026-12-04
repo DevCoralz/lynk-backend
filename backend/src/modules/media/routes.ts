@@ -5,13 +5,24 @@ import { HttpError, badRequest } from '../../shared/lib/errors.js';
 import { ERROR_CODES } from '../../shared/error-codes.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
-import { downloadMedia, uploadMedia, deleteMedia, isAllowedMime, sanitizeFileName, normalizeMime } from './service.js';
+import {
+  downloadMedia,
+  uploadMedia,
+  deleteMedia,
+  isAllowedMime,
+  sanitizeFileName,
+  normalizeMime,
+} from './service.js';
 import { enforceLimit, uploadLimiter } from '../../shared/rate-limit.js';
 import { isTelegramConfigured } from '../../shared/telegram.js';
 
 function requireStorage(): void {
   if (!isTelegramConfigured()) {
-    throw new HttpError(503, ERROR_CODES.TELEGRAM_NOT_CONFIGURED, 'Media storage is not configured');
+    throw new HttpError(
+      503,
+      ERROR_CODES.TELEGRAM_NOT_CONFIGURED,
+      'Media storage is not configured',
+    );
   }
 }
 
@@ -31,7 +42,9 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
       if (part.type === 'file') {
         if (!file) file = part;
         else {
-          for await (const _ of part.file) { /* drain */ }
+          for await (const _ of part.file) {
+            /* drain */
+          }
         }
       } else {
         fields[part.fieldname] = String(part.value);
@@ -78,7 +91,7 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
 
     reply.header('Content-Type', row.mime_type);
     reply.header('Content-Length', data.length);
-    reply.header('Content-Disposition', `inline; filename=\"${sanitizeFileName(row.file_name)}\"`);
+    reply.header('Content-Disposition', `inline; filename="${sanitizeFileName(row.file_name)}"`);
     return reply.send(data);
   });
 

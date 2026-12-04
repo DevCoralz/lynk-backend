@@ -3,10 +3,7 @@ import { systemPool, withUser } from '../../shared/db/pool.js';
 import { badRequest, notFound } from '../../shared/lib/errors.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
-import {
-  userIdBodySchema,
-  userIdParamSchema,
-} from './schemas.js';
+import { userIdBodySchema, userIdParamSchema } from './schemas.js';
 
 export async function contactsRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authMiddleware);
@@ -46,7 +43,10 @@ export async function contactsRoutes(app: FastifyInstance): Promise<void> {
     const { user_id } = currentUser(request);
     const params = userIdParamSchema.parse(request.params);
     const { rowCount } = await withUser(user_id, (client) =>
-      client.query('DELETE FROM contacts WHERE owner_id=$1 AND contact_user_id=$2', [user_id, params.user_id]),
+      client.query('DELETE FROM contacts WHERE owner_id=$1 AND contact_user_id=$2', [
+        user_id,
+        params.user_id,
+      ]),
     );
     if (!rowCount) throw notFound('Contact not found');
     return reply.status(204).send();
@@ -86,7 +86,10 @@ export async function contactsRoutes(app: FastifyInstance): Promise<void> {
     const { user_id } = currentUser(request);
     const params = userIdParamSchema.parse(request.params);
     const { rowCount } = await withUser(user_id, (client) =>
-      client.query('DELETE FROM blocks WHERE blocker_id=$1 AND blocked_id=$2', [user_id, params.user_id]),
+      client.query('DELETE FROM blocks WHERE blocker_id=$1 AND blocked_id=$2', [
+        user_id,
+        params.user_id,
+      ]),
     );
     if (!rowCount) throw notFound('Block not found');
     return reply.status(204).send();

@@ -25,6 +25,19 @@ npm run dev                   # http://localhost:3000
 `lynk` (owner, runs migrations) and `lynk_app` (restricted, every user query runs
 under row level security).
 
+With Docker, `backend/docker-compose.yml` does the same setup for you: Postgres
+with both roles, migrations, then the API.
+
+```bash
+cd backend
+docker compose up --build      # API on http://localhost:3000
+docker compose down -v         # stop and drop the database volume
+```
+
+`JWT_SECRET` falls back to a development value, so override it for anything
+shared: `JWT_SECRET=$(openssl rand -hex 32) docker compose up --build`. Wallet and
+media features stay disabled until their secrets are set (see `.env.example`).
+
 
 For a full local stack with a throw-away database and two seeded accounts:
 
@@ -50,6 +63,32 @@ migrations and drives the real Fastify app. `test/phase1.test.mjs` covers auth a
 profiles, `test/phase2.test.mjs` covers profile setup, discovery, conversations,
 messages and the Socket.IO path, `test/phase3.test.mjs` covers media and
 `test/bots.test.mjs` covers the bot platform.
+
+## Background workers
+
+The API process also runs two in-process timers. They are started in
+`src/server.ts` after the app is built and before it starts listening, and on
+`SIGINT`/`SIGTERM` they are stopped first: the timer is cleared and the tick
+already running is allowed to finish before Socket.IO, Fastify and the pools
+close.
+
+- `scheduled-messages` (every `SCHEDULED_MESSAGES_INTERVAL_MS`, default 30s):
+  sends scheduled messages whose `send_at` has passed and marks them `sent` or
+  `failed`, checking membership again at send time.
+- `webhook-delivery` (every `WEBHOOK_RETRY_INTERVAL_MS`, default 15s): retries bot
+  webhook updates that are still undelivered. Retries are bounded (5 passes,
+  and only within an hour of the update being created) and only updates that
+  were queued for a webhook are retried, so bots on long polling are untouched.
+
+Set `WORKERS_ENABLED=false` for a process that should only serve HTTP. These
+workers assume one API process (there is no cross-process claim or lock), so
+running several API replicas would need a leader or a `FOR UPDATE SKIP LOCKED`
+claim first.
+
+`GET /health` answers 200 while the process is up and now includes each
+worker's state; its `status` becomes `degraded` if a worker is stopped or its
+last tick failed. `GET /ready` answers 503 unless the database responds and the
+workers are healthy, so a load balancer can take an instance out of rotation.
 
 ## What is implemented
 
@@ -294,7 +333,20 @@ New endpoints under `/api/v1` (auth + completed profile setup unless noted):
 
 - Wallets: `POST /wallets`, `GET /wallets`, `GET /wallets/:id`, `GET /wallets/:id/transactions`, `POST /wallets/:id/deposit-address`, `POST /wallets/:id/send`, `POST /wallets/:id/estimate-fee`, `GET /wallets/:id/rate`, `POST /wallets/pin`, `POST /payments/attach`
 - Admin: `GET /admin/wallets/:user_id`, `POST /admin/wallets/:id/freeze` (admin role)
-- Internal: `POST /webhooks/chain/:chain`
+- Internal: `POST /webhooks/chain/:chain` (HMAC-verified; requires `CHAIN_WEBHOOK_SECRET`, default-deny when unset)
+
+> Note: the wallet module is currently a **simulated ledger**, not a real chain
+> integration. `genPrivateKey`/`genAddress` produce random hex (not valid chain
+> key material), `send()` never broadcasts to a blockchain (it fabricates a
+> `chain_tx_hash` and marks the transaction confirmed immediately), and
+> `getRate()`/`estimateFee()` are stubs. Treat external (non-`@username`)
+> sends as internal ledger entries only until a real chain client is wired in.
+
+> Note: bot automation currently implements only the `send_message`,
+> `set_variable`, `delay`, and `call_webhook` action types; `send_media`,
+> `send_payment`, and `branch` are rejected at create/update time until
+> implemented. Only `command` and `keyword` triggers fire on incoming messages;
+> other trigger types (`schedule`, `new_member`, etc.) do not fire yet.
 - Bot automation: `GET/POST /bots/:id/flows`, `PATCH/DELETE /bots/:id/flows/:flow_id`, `POST /bots/:id/flows/:flow_id/test`, `GET /bots/:id/flows/:flow_id/runs`, `GET/PATCH/DELETE /bots/:id/variables[/:key]`, `POST /bots/discover`, `POST /bots/:id/publish`
 - View-once: `GET /messages/:id/view-once`, `POST /messages/:id/forward` (rejects view-once), extended `POST /conversations/:id/messages` with `view_once`
 

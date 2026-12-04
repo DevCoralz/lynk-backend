@@ -14,7 +14,9 @@ async function migrate(): Promise<void> {
   `);
 
   const files = (await readdir(migrationsDir)).filter((file) => file.endsWith('.sql')).sort();
-  const { rows } = await systemPool.query<{ version: string }>('SELECT version FROM schema_migrations');
+  const { rows } = await systemPool.query<{ version: string }>(
+    'SELECT version FROM schema_migrations',
+  );
   const applied = new Set(rows.map((row) => row.version));
 
   for (const file of files) {

@@ -136,12 +136,17 @@ export function attachRealtime(app: FastifyInstance): Server {
 
     socket.on('message:send', async (payload: unknown, ack?: Ack) => {
       try {
-        const body = (payload ?? {}) as { conversation_id?: unknown; text?: unknown; media_id?: unknown };
+        const body = (payload ?? {}) as {
+          conversation_id?: unknown;
+          text?: unknown;
+          media_id?: unknown;
+        };
         const conversationId = String(body.conversation_id ?? '');
         const text = sanitizeText(String(body.text ?? ''));
         const mediaId = body.media_id ? String(body.media_id) : null;
         if (!conversationId) throw new HttpError(400, 'BAD_REQUEST', 'conversation_id is required');
-        if (!text && !mediaId) throw new HttpError(400, 'BAD_REQUEST', 'text or media_id is required');
+        if (!text && !mediaId)
+          throw new HttpError(400, 'BAD_REQUEST', 'text or media_id is required');
 
         enforceLimit(messageLimiter, userId, 'You are sending messages too quickly');
         const message = await sendMessage(userId, conversationId, text, mediaId);
@@ -168,7 +173,8 @@ export function attachRealtime(app: FastifyInstance): Server {
       const body = (payload ?? {}) as { conversation_id?: unknown };
       const conversationId = String(body.conversation_id ?? '');
       const joined =
-        data.conversationIds.has(conversationId) || socket.rooms.has(conversationRoom(conversationId));
+        data.conversationIds.has(conversationId) ||
+        socket.rooms.has(conversationRoom(conversationId));
       if (!joined) return;
 
       // Only non-blocked participant(s) should see the indicator.

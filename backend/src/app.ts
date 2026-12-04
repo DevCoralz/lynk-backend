@@ -5,7 +5,9 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
 import multipart from '@fastify/multipart';
 import { config } from './shared/config.js';
+import { systemPool } from './shared/db/pool.js';
 import { HttpError } from './shared/lib/errors.js';
+import { workersHealthy, workerStatus } from './workers/runtime.js';
 import { ERROR_CODES } from './shared/error-codes.js';
 import { adminRoutes } from './modules/admin/routes.js';
 import { authRoutes } from './modules/auth/routes.js';
@@ -102,7 +104,10 @@ export async function buildApp(): Promise<FastifyInstance> {
 
     // Keep the stack in the log so a 500 can be traced from the output.
     const failure = error as Error;
-    request.log.error({ err: { message: failure.message, stack: failure.stack } }, 'unhandled request error');
+    request.log.error(
+      { err: { message: failure.message, stack: failure.stack } },
+      'unhandled request error',
+    );
     return reply.status(500).send({
       error: { code: ERROR_CODES.INTERNAL_ERROR },
     });
@@ -114,12 +119,38 @@ export async function buildApp(): Promise<FastifyInstance> {
     }),
   );
 
+  // Liveness: the process is up and answering. `status` is degraded (still
+  // 200) when a background worker is stopped or its last tick failed.
   app.get('/health', async () => ({
-    status: 'ok',
+    status: workersHealthy() ? 'ok' : 'degraded',
     service: 'lynk-backend',
     version: '0.1.0',
     uptime: Math.round(process.uptime()),
+    workers: workerStatus(),
   }));
+
+  // Readiness: can this instance actually do work right now (DB reachable,
+  // background workers healthy)? A load balancer should take it out on 503.
+  app.get('/ready', async (request, reply) => {
+    let database = false;
+    try {
+      await systemPool.query('SELECT 1');
+      database = true;
+    } catch (error) {
+      request.log.error(
+        { err: error instanceof Error ? error.message : String(error) },
+        'readiness database check failed',
+      );
+    }
+
+    const workers = workersHealthy();
+    const ready = database && workers;
+    return reply.status(ready ? 200 : 503).send({
+      status: ready ? 'ready' : 'not_ready',
+      database,
+      workers: workerStatus(),
+    });
+  });
 
   await app.register(multipart, { limits: { fileSize: config.mediaMaxBytes } });
 

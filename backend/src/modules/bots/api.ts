@@ -17,7 +17,7 @@ import {
 import { config } from '../../shared/config.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
 import { HttpError, badRequest, notFound } from '../../shared/lib/errors.js';
-import { emitToConversation, emitToConversationParticipants, emitToUser } from '../../shared/realtime/hub.js';
+import { emitToConversationParticipants, emitToUser } from '../../shared/realtime/hub.js';
 import {
   findBotByToken,
   isValidWebhookUrl,
@@ -34,8 +34,17 @@ import {
   setBotCommands,
   setWebhook,
 } from './updates.js';
-import { serializeMessage, sendMessage, type MessageRow } from '../../modules/conversations/service.js';
-import { downloadMedia, uploadMedia, isAllowedMime, sanitizeFileName } from '../../modules/media/service.js';
+import {
+  serializeMessage,
+  sendMessage,
+  type MessageRow,
+} from '../../modules/conversations/service.js';
+import {
+  downloadMedia,
+  uploadMedia,
+  isAllowedMime,
+  sanitizeFileName,
+} from '../../modules/media/service.js';
 import { isTelegramConfigured } from '../../shared/telegram.js';
 import { isBlockedEither } from '../../shared/visibility.js';
 import { botApiLimiter, enforceLimit, uploadLimiter } from '../../shared/rate-limit.js';
@@ -236,10 +245,15 @@ const handlers: Record<string, Handler> = {
     );
     if (!rowCount) throw notFound('Message not found');
 
-    await emitToConversationParticipants(conversationId, 'message:deleted', {
-      conversation_id: conversationId,
-      message_id: body.message_id,
-    }, bot.user_id);
+    await emitToConversationParticipants(
+      conversationId,
+      'message:deleted',
+      {
+        conversation_id: conversationId,
+        message_id: body.message_id,
+      },
+      bot.user_id,
+    );
     return true;
   },
 
@@ -292,7 +306,12 @@ const handlers: Record<string, Handler> = {
   answerCallbackQuery: async (bot, payload) => {
     const body = answerCallbackQueryBodySchema.parse(payload);
 
-    await answerCallbackQuery(bot.id, body.callback_query_id, body.text ?? null, Boolean(body.show_alert));
+    await answerCallbackQuery(
+      bot.id,
+      body.callback_query_id,
+      body.text ?? null,
+      Boolean(body.show_alert),
+    );
     return true;
   },
 
@@ -405,12 +424,7 @@ export async function botApiRoutes(app: FastifyInstance): Promise<void> {
       if (!data.length) throw badRequest('File is empty');
       if (data.length > config.mediaMaxBytes) throw badRequest('File exceeds size limit');
 
-      const media = await uploadMedia(
-        bot.user_id,
-        data,
-        file.filename || 'upload',
-        file.mimetype,
-      );
+      const media = await uploadMedia(bot.user_id, data, file.filename || 'upload', file.mimetype);
 
       return reply.status(201).send({
         ok: true,
