@@ -1,5 +1,4 @@
 import { TelegramClient, sessions } from 'telegram';
-import { Api } from 'telegram';
 
 const { StringSession } = sessions;
 import { config } from './config.js';
@@ -16,7 +15,11 @@ export function isTelegramConfigured(): boolean {
 /** Lazy, cached connection. Throws 503 when Telegram is not configured. */
 export async function getTelegramClient(): Promise<TelegramClient> {
   if (!isTelegramConfigured()) {
-    throw new HttpError(503, ERROR_CODES.TELEGRAM_NOT_CONFIGURED, 'Media storage is not configured');
+    throw new HttpError(
+      503,
+      ERROR_CODES.TELEGRAM_NOT_CONFIGURED,
+      'Media storage is not configured',
+    );
   }
 
   if (client) return client;
@@ -31,7 +34,11 @@ export async function getTelegramClient(): Promise<TelegramClient> {
     );
     await c.connect();
     if (!(await c.checkAuthorization())) {
-      throw new HttpError(503, ERROR_CODES.TELEGRAM_NOT_AUTHORIZED, 'Telegram session is not authorized');
+      throw new HttpError(
+        503,
+        ERROR_CODES.TELEGRAM_NOT_AUTHORIZED,
+        'Telegram session is not authorized',
+      );
     }
     // Warm the entity cache so a numeric channel id (-100...) resolves.
     await c.getDialogs({ limit: 200 });
@@ -51,7 +58,7 @@ export async function getTelegramClient(): Promise<TelegramClient> {
 export async function uploadToChannel(
   data: Buffer,
   fileName: string,
-  mimeType: string,
+  _mimeType: string,
 ): Promise<bigint> {
   const c = await getTelegramClient();
   const channel = await c.getEntity(config.telegram.channel!);

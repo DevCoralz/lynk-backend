@@ -113,9 +113,10 @@ try {
     [THREAD, AVA, BEN],
   );
 
-  const existing = await admin.query('SELECT count(*)::int AS n FROM messages WHERE conversation_id = $1', [
-    THREAD,
-  ]);
+  const existing = await admin.query(
+    'SELECT count(*)::int AS n FROM messages WHERE conversation_id = $1',
+    [THREAD],
+  );
   if (existing.rows[0].n === 0) {
     const thread = [
       [BEN, 'Hey! The web client is up 🚀', 46],
@@ -130,9 +131,10 @@ try {
         [crypto.randomUUID(), THREAD, sender, text, String(minutesAgo)],
       );
     }
-    await admin.query('UPDATE conversations SET last_message_at = now() - interval \'27 minutes\' WHERE id = $1', [
-      THREAD,
-    ]);
+    await admin.query(
+      "UPDATE conversations SET last_message_at = now() - interval '27 minutes' WHERE id = $1",
+      [THREAD],
+    );
   }
 
   console.log('> seeding the demo bot');

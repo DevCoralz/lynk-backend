@@ -110,7 +110,9 @@ export class Worker {
 
 /** Snapshot for health endpoints. Empty when no worker has been started. */
 export function workerStatus(): WorkerStatus[] {
-  return [...registry.values()].map((worker) => worker.status()).sort((a, b) => a.name.localeCompare(b.name));
+  return [...registry.values()]
+    .map((worker) => worker.status())
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Healthy means every registered worker is running and its last tick did not

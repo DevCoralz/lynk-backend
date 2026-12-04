@@ -45,10 +45,7 @@ export function startWorkers(logger: FastifyBaseLogger): WorkerRuntime {
   ];
 
   for (const worker of workers) worker.start();
-  logger.info(
-    { workers: workers.map((worker) => worker.status()) },
-    'background workers started',
-  );
+  logger.info({ workers: workers.map((worker) => worker.status()) }, 'background workers started');
 
   return {
     workers,

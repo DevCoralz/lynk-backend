@@ -84,10 +84,9 @@ export async function findBotByToken(token: string): Promise<BotRow | null> {
 }
 
 async function usernameInUse(username: string): Promise<boolean> {
-  const { rowCount } = await systemPool.query(
-    'SELECT 1 FROM users WHERE lower(username) = $1',
-    [username],
-  );
+  const { rowCount } = await systemPool.query('SELECT 1 FROM users WHERE lower(username) = $1', [
+    username,
+  ]);
   return Boolean(rowCount);
 }
 
@@ -117,28 +116,14 @@ export async function createBot(
          (id, name, email, password_hash, email_verified, username, bio,
           profile_setup_completed, is_bot)
        VALUES ($1, $2, $3, $4, true, $5, $6, true, true)`,
-      [
-        botId,
-        input.name,
-        email,
-        passwordHash,
-        input.username,
-        input.description ?? null,
-      ],
+      [botId, input.name, email, passwordHash, input.username, input.description ?? null],
     );
 
     const { rows } = await client.query(
       `INSERT INTO bots (id, user_id, owner_id, username, name, description, token_hash)
        VALUES ($1, $1, $2, $3, $4, $5, $6)
        RETURNING ${BOT_COLUMNS}`,
-      [
-        botId,
-        ownerId,
-        input.username,
-        input.name,
-        input.description ?? null,
-        sha256(token),
-      ],
+      [botId, ownerId, input.username, input.name, input.description ?? null, sha256(token)],
     );
 
     await client.query('COMMIT');

@@ -26,10 +26,9 @@ export function isOnline(userId: string): boolean {
 /** Persists presence for the conversation list and public profiles. */
 export async function touchLastSeen(userId: string): Promise<Date | null> {
   const { rows } = await withUser(userId, (client) =>
-    client.query(
-      'UPDATE users SET last_seen_at = now() WHERE id = $1 RETURNING last_seen_at',
-      [userId],
-    ),
+    client.query('UPDATE users SET last_seen_at = now() WHERE id = $1 RETURNING last_seen_at', [
+      userId,
+    ]),
   );
   return (rows[0]?.last_seen_at as Date | undefined) ?? null;
 }

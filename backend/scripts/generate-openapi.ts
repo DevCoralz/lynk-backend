@@ -15,9 +15,21 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '..');
 
 const modules = [
-  'admin', 'auth', 'automation', 'bots', 'channels', 'contacts', 'conversations',
-  'groups', 'media', 'reactions', 'scheduled', 'settings', 'status',
-  'users', 'wallets',
+  'admin',
+  'auth',
+  'automation',
+  'bots',
+  'channels',
+  'contacts',
+  'conversations',
+  'groups',
+  'media',
+  'reactions',
+  'scheduled',
+  'settings',
+  'status',
+  'users',
+  'wallets',
 ];
 
 // Global lookup from a schema export name to its registered OpenAPI component name.
@@ -29,12 +41,15 @@ import { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 const registry = new OpenAPIRegistry();
 
 // Error envelope mirrors the code-only REST contract.
-registry.register('ErrorEnvelope', z.object({
-  error: z.object({
-    code: z.string(),
-    details: z.unknown().optional(),
+registry.register(
+  'ErrorEnvelope',
+  z.object({
+    error: z.object({
+      code: z.string(),
+      details: z.unknown().optional(),
+    }),
   }),
-}));
+);
 
 for (const mod of modules) {
   const ns = await import(`../src/modules/${mod}/schemas.js`);
@@ -55,7 +70,13 @@ for (const mod of modules) {
 import { readFileSync, readdirSync } from 'node:fs';
 
 const paths: Record<string, any> = {};
-const methodMap: Record<string, string> = { get: 'get', post: 'post', patch: 'patch', put: 'put', delete: 'delete' };
+const methodMap: Record<string, string> = {
+  get: 'get',
+  post: 'post',
+  patch: 'patch',
+  put: 'put',
+  delete: 'delete',
+};
 
 function ensurePath(p: string) {
   if (!paths[p]) paths[p] = {};
@@ -75,7 +96,11 @@ function zodToOpenApi(schema: any): any {
   if (schema instanceof z.ZodDefault) {
     const inner = zodToOpenApi(schema._def.innerType);
     let def: unknown;
-    try { def = schema._def.defaultValue(); } catch { def = undefined; }
+    try {
+      def = schema._def.defaultValue();
+    } catch {
+      def = undefined;
+    }
     return { ...inner, default: def };
   }
   if (schema instanceof z.ZodArray) {
@@ -107,7 +132,8 @@ function zodToOpenApi(schema: any): any {
   }
   if (schema instanceof z.ZodBoolean) return { type: 'boolean' };
   if (schema instanceof z.ZodEnum) return { type: 'string', enum: schema._def.values };
-  if (schema instanceof z.ZodLiteral) return { type: typeof schema._def.value, enum: [schema._def.value] };
+  if (schema instanceof z.ZodLiteral)
+    return { type: typeof schema._def.value, enum: [schema._def.value] };
   if (schema instanceof z.ZodUnion) {
     return { oneOf: schema._def.options.map(zodToOpenApi) };
   }
@@ -169,10 +195,30 @@ for (const file of routeFiles) {
     const op: any = {
       responses: {
         '200': { description: 'Success' },
-        '400': { description: 'Bad request', content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } },
-        '401': { description: 'Unauthorized', content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } },
-        '403': { description: 'Forbidden', content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } },
-        '404': { description: 'Not found', content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } },
+        '400': {
+          description: 'Bad request',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '401': {
+          description: 'Unauthorized',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '403': {
+          description: 'Forbidden',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '404': {
+          description: 'Not found',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
       },
     };
     if (params.length) op.parameters = params;
@@ -197,7 +243,14 @@ for (const file of routeFiles) {
       const queryRef = schemaRef(querySchema);
       if (queryRef) {
         if (!op.parameters) op.parameters = params.slice();
-        op.parameters.push({ name: 'query', in: 'query', required: false, style: 'form', explode: true, schema: queryRef });
+        op.parameters.push({
+          name: 'query',
+          in: 'query',
+          required: false,
+          style: 'form',
+          explode: true,
+          schema: queryRef,
+        });
       }
     }
     paths[cur.path][method] = op;

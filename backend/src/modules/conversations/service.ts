@@ -7,12 +7,15 @@ import { enqueueMessageUpdate } from '../../modules/bots/updates.js';
 
 /** Messages are plain text: drop tags and control characters before storing. */
 export function sanitizeText(input: string): string {
-  return input
-    .replace(/<[^>]*>/g, '')
-    // Keep newlines and tabs, drop the rest of the control range.
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
-    .replace(/[ \t]+\n/g, '\n')
-    .trim();
+  return (
+    input
+      .replace(/<[^>]*>/g, '')
+      // Keep newlines and tabs, drop the rest of the control range.
+      // eslint-disable-next-line no-control-regex -- matching control characters is the point here
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+      .replace(/[ \t]+\n/g, '\n')
+      .trim()
+  );
 }
 
 export type ChatMessage = {
@@ -116,7 +119,8 @@ export async function sendMessage(
 
   // Group permission enforcement (who_can_send + slow mode).
   const { rows: convRows } = await systemPool.query(
-    'SELECT type FROM conversations WHERE id = $1', [conversationId],
+    'SELECT type FROM conversations WHERE id = $1',
+    [conversationId],
   );
   if (convRows[0]?.type === 'group') {
     const { rows: gSettings } = await systemPool.query(
@@ -186,12 +190,22 @@ export async function sendMessage(
     if (!rows[0]) throw badRequest('Invalid sticker id');
   }
 
-      const row = await withUser(userId, async (client) => {
+  const row = await withUser(userId, async (client) => {
     const { rows } = await client.query(
       `INSERT INTO messages (conversation_id, sender_id, text, media_id, sticker_id, reply_markup, view_once, view_once_text, silent)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING ${MESSAGE_COLUMNS}`,
-      [conversationId, userId, text, mediaId, stickerId, replyMarkup ? JSON.stringify(replyMarkup) : null, viewOnce, viewOnceText, silent],
+      [
+        conversationId,
+        userId,
+        text,
+        mediaId,
+        stickerId,
+        replyMarkup ? JSON.stringify(replyMarkup) : null,
+        viewOnce,
+        viewOnceText,
+        silent,
+      ],
     );
     const message = rows[0];
     if (!silent) {

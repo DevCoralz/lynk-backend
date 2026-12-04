@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify';
 import {
-  idSchema,
   searchUsersQuerySchema,
   setupSchema,
   updateMeSchema,
@@ -9,19 +8,20 @@ import {
   usernameParamSchema,
 } from './schemas.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
-import { HttpError, badRequest, conflict, notFound } from '../../shared/lib/errors.js';
+import { HttpError, conflict, notFound } from '../../shared/lib/errors.js';
 import { ERROR_CODES } from '../../shared/error-codes.js';
-import { PUBLIC_COLUMNS, SEARCH_COLUMNS, SELF_COLUMNS, serializePublic, serializeSelf } from '../../shared/lib/user.js';
 import {
-  dateOfBirthSchema,
-  isUsernameTakenError,
-  profilePicSchema,
-  usernameSchema,
-} from '../../shared/lib/username.js';
+  PUBLIC_COLUMNS,
+  SEARCH_COLUMNS,
+  SELF_COLUMNS,
+  serializePublic,
+  serializeSelf,
+} from '../../shared/lib/user.js';
+import { isUsernameTakenError } from '../../shared/lib/username.js';
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
 import { isOnline } from '../../shared/realtime/presence.js';
-import { isBlockedEither, canSeeProfilePhoto, canSeeLastSeen } from '../../shared/visibility.js';
+import { canSeeProfilePhoto, canSeeLastSeen } from '../../shared/visibility.js';
 import { enforceLimit, searchLimiter, usernameCheckLimiter } from '../../shared/rate-limit.js';
 
 const USERNAME_CHANGE_COOLDOWN_DAYS = 30;
@@ -137,7 +137,14 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
                profile_pic = $6, profile_setup_completed = true
            WHERE id = $1
            RETURNING ${SELF_COLUMNS}`,
-          [user_id, body.username, body.name, body.dateOfBirth, body.bio ?? null, body.profilePic ?? null],
+          [
+            user_id,
+            body.username,
+            body.name,
+            body.dateOfBirth,
+            body.bio ?? null,
+            body.profilePic ?? null,
+          ],
         ),
       );
 
@@ -262,20 +269,24 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
-  app.get('/users/username/:username', { preHandler: requireProfileSetup }, async (request, reply) => {
-    const params = usernameParamSchema.parse(request.params);
+  app.get(
+    '/users/username/:username',
+    { preHandler: requireProfileSetup },
+    async (request, reply) => {
+      const params = usernameParamSchema.parse(request.params);
 
-    const { rows } = await systemPool.query(
-      `SELECT ${PUBLIC_COLUMNS} FROM users
+      const { rows } = await systemPool.query(
+        `SELECT ${PUBLIC_COLUMNS} FROM users
        WHERE lower(username) = $1 AND profile_setup_completed = true`,
-      [params.username],
-    );
-    if (!rows[0]) {
-      throw notFound('User not found');
-    }
+        [params.username],
+      );
+      if (!rows[0]) {
+        throw notFound('User not found');
+      }
 
-    return reply.send({ user: serializePublic(rows[0], isOnline(rows[0].id)) });
-  });
+      return reply.send({ user: serializePublic(rows[0], isOnline(rows[0].id)) });
+    },
+  );
 
   // -------------------------------------------------------- public profile
   // Cross-user read: RLS is own-row only, so this uses the owner pool with an
@@ -297,7 +308,10 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
         'SELECT profile_photo_visibility, last_seen_visibility FROM user_settings WHERE user_id = $1',
         [params.id],
       );
-      const settings = sRows[0] ?? { profile_photo_visibility: 'everyone', last_seen_visibility: 'everyone' };
+      const settings = sRows[0] ?? {
+        profile_photo_visibility: 'everyone',
+        last_seen_visibility: 'everyone',
+      };
       const [seePhoto, seeLast] = await Promise.all([
         canSeeProfilePhoto(viewer, params.id, settings.profile_photo_visibility),
         canSeeLastSeen(viewer, params.id, settings.last_seen_visibility),

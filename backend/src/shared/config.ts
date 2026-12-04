@@ -50,7 +50,10 @@ const schema = z.object({
   // Wallets (optional). WALLET_ENCRYPTION_KEY enables custodial wallets; when it is
   // set, CHAIN_WEBHOOK_SECRET must also be set so the chain webhook endpoint is
   // not left open (see modules/wallets/service.ts).
-  WALLET_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i).optional(),
+  WALLET_ENCRYPTION_KEY: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/i)
+    .optional(),
   CHAIN_WEBHOOK_SECRET: z.string().min(1).optional(),
 
   EMAIL_FROM: z.string().default('Lynk <no-reply@lynk.app>'),
@@ -69,10 +72,17 @@ const parsed = schema.safeParse(process.env);
 // Cross-field validation: wallets enabled implies a chain webhook secret.
 if (parsed.success) {
   const d = parsed.data;
-  if (d.WALLET_ENCRYPTION_KEY && !d.CHAIN_WEBHOOK_SECRET &&
-      !process.env.WEBHOOK_SECRET && !process.env.WALLET_WEBHOOK_SECRET &&
-      !process.env.CHAIN_WEBHOOK_SIGNING_SECRET && !process.env.WEBHOOK_SIGNING_SECRET) {
-    console.error('Invalid environment configuration:\n  - CHAIN_WEBHOOK_SECRET: required when WALLET_ENCRYPTION_KEY is set (wallets enabled)');
+  if (
+    d.WALLET_ENCRYPTION_KEY &&
+    !d.CHAIN_WEBHOOK_SECRET &&
+    !process.env.WEBHOOK_SECRET &&
+    !process.env.WALLET_WEBHOOK_SECRET &&
+    !process.env.CHAIN_WEBHOOK_SIGNING_SECRET &&
+    !process.env.WEBHOOK_SIGNING_SECRET
+  ) {
+    console.error(
+      'Invalid environment configuration:\n  - CHAIN_WEBHOOK_SECRET: required when WALLET_ENCRYPTION_KEY is set (wallets enabled)',
+    );
     process.exit(1);
   }
 }
@@ -139,9 +149,9 @@ export const config = {
     channel: env.TELEGRAM_CHANNEL ?? env.TELEGRAM_CHANNEL_ID,
     configured: Boolean(
       env.TELEGRAM_API_ID &&
-        env.TELEGRAM_API_HASH &&
-        env.TELEGRAM_SESSION &&
-        (env.TELEGRAM_CHANNEL ?? env.TELEGRAM_CHANNEL_ID),
+      env.TELEGRAM_API_HASH &&
+      env.TELEGRAM_SESSION &&
+      (env.TELEGRAM_CHANNEL ?? env.TELEGRAM_CHANNEL_ID),
     ),
   },
   mediaMaxBytes: env.MEDIA_MAX_BYTES,

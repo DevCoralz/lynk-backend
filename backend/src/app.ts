@@ -104,7 +104,10 @@ export async function buildApp(): Promise<FastifyInstance> {
 
     // Keep the stack in the log so a 500 can be traced from the output.
     const failure = error as Error;
-    request.log.error({ err: { message: failure.message, stack: failure.stack } }, 'unhandled request error');
+    request.log.error(
+      { err: { message: failure.message, stack: failure.stack } },
+      'unhandled request error',
+    );
     return reply.status(500).send({
       error: { code: ERROR_CODES.INTERNAL_ERROR },
     });

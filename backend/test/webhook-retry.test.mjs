@@ -193,6 +193,7 @@ try {
   await db.stop().catch(() => undefined);
   await rm(dataDir, { recursive: true, force: true }).catch(() => undefined);
   console.log(`\n${passed} passed, ${failures.length} failed`);
-  if (failures.length) console.log(`failures:\n${failures.map((name) => `  - ${name}`).join('\n')}`);
+  if (failures.length)
+    console.log(`failures:\n${failures.map((name) => `  - ${name}`).join('\n')}`);
   process.exit(failures.length ? 1 : 0);
 }

@@ -10,9 +10,17 @@ import {
 import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
 import {
-  reactMessage, unreactMessage, listReactions,
-  listPacks, getPack, savePack, unsavePack, listFavorites,
-  favoriteSticker, unfavoriteSticker, createPack,
+  reactMessage,
+  unreactMessage,
+  listReactions,
+  listPacks,
+  getPack,
+  savePack,
+  unsavePack,
+  listFavorites,
+  favoriteSticker,
+  unfavoriteSticker,
+  createPack,
 } from './service.js';
 
 export async function reactionRoutes(app: FastifyInstance): Promise<void> {

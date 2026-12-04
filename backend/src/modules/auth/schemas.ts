@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
-export const deviceInfoSchema = z.enum(['web', 'ios', 'android', 'desktop', 'other']).default('web');
+export const deviceInfoSchema = z
+  .enum(['web', 'ios', 'android', 'desktop', 'other'])
+  .default('web');
 
 export const passwordSchema = z
   .string()
@@ -43,5 +45,8 @@ export const resetPasswordSchema = z.object({
 
 export const verifyEmailSchema = z.object({
   email: z.string().trim().toLowerCase().email('Enter a valid email address').max(320),
-  code: z.string().trim().regex(/^\d{6}$/, 'Code must be 6 digits'),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Code must be 6 digits'),
 });

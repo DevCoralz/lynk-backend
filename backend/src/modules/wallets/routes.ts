@@ -12,15 +12,25 @@ import {
   userIdParamSchema,
   walletIdParamSchema,
 } from './schemas.js';
-import { badRequest, forbidden, unauthorized } from '../../shared/lib/errors.js';
-import { authMiddleware, currentUser, requireRole } from '../../shared/middleware/auth.js';
+import { forbidden, unauthorized } from '../../shared/lib/errors.js';
+import { authMiddleware, currentUser } from '../../shared/middleware/auth.js';
 import { systemPool } from '../../shared/db/pool.js';
 import { assertParticipant, sendMessage } from '../conversations/service.js';
 import { requireProfileSetup } from '../../shared/middleware/profile.js';
 import {
-  createWallet, listWallets, getWallet, listTransactions, setPin,
-  send, estimateFee, getRate, depositAddress, freezeWallet, adminWalletView,
-  handleChainWebhook, verifyChainWebhookSignature, chainWebhookSecret,
+  createWallet,
+  listWallets,
+  getWallet,
+  listTransactions,
+  setPin,
+  send,
+  estimateFee,
+  getRate,
+  depositAddress,
+  freezeWallet,
+  adminWalletView,
+  handleChainWebhook,
+  verifyChainWebhookSignature,
 } from './service.js';
 import { enforceLimit, walletSendLimiter } from '../../shared/rate-limit.js';
 
@@ -66,7 +76,7 @@ export async function walletRoutes(app: FastifyInstance): Promise<void> {
   app.post('/wallets/:id/estimate-fee', async (request, reply) => {
     const { user_id } = currentUser(request);
     const params = walletIdParamSchema.parse(request.params);
-    const body = estimateFeeBodySchema.parse(request.body ?? {});
+    estimateFeeBodySchema.parse(request.body ?? {});
     const res = await estimateFee(params.id, user_id);
     return reply.send(res);
   });
@@ -104,7 +114,9 @@ export async function walletRoutes(app: FastifyInstance): Promise<void> {
       `INSERT INTO payment_messages (message_id, wallet_transaction_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
       [msg.message_id, body.wallet_transaction_id],
     );
-    return reply.status(201).send({ message: msg, wallet_transaction_id: body.wallet_transaction_id });
+    return reply
+      .status(201)
+      .send({ message: msg, wallet_transaction_id: body.wallet_transaction_id });
   });
 
   app.post('/wallets/pin', async (request, reply) => {
@@ -152,7 +164,9 @@ export async function adminWalletRoutes(app: FastifyInstance): Promise<void> {
 export async function chainWebhookRoutes(app: FastifyInstance): Promise<void> {
   app.post('/webhooks/chain/:chain', async (request, reply) => {
     const params = chainParamSchema.parse(request.params);
-    const rawBody = (request as any).rawBody ?? (typeof request.body === 'string' ? request.body : JSON.stringify(request.body ?? ''));
+    const rawBody =
+      (request as any).rawBody ??
+      (typeof request.body === 'string' ? request.body : JSON.stringify(request.body ?? ''));
     const sigHeader =
       (request.headers['x-hub-signature-256'] as string | undefined) ??
       (request.headers['x-webhook-signature'] as string | undefined) ??

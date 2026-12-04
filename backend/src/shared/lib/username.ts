@@ -15,7 +15,10 @@ export const usernameSchema = z
   .min(3, 'Username must be at least 3 characters')
   .max(30, 'Username must be at most 30 characters')
   .regex(/^[a-z0-9._]+$/, 'Use only lowercase letters, numbers, dots and underscores')
-  .refine((value) => !/^[._]|[._]$/.test(value), 'Username cannot start or end with a dot or underscore')
+  .refine(
+    (value) => !/^[._]|[._]$/.test(value),
+    'Username cannot start or end with a dot or underscore',
+  )
   .refine((value) => !RESERVED_USERNAMES.has(value), 'That username is reserved');
 
 /** Minimum age for an account, in years. */
@@ -41,7 +44,10 @@ export const dateOfBirthSchema = z
     const date = new Date(`${value}T00:00:00Z`);
     return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
   }, 'Enter a valid date')
-  .refine((value) => new Date(`${value}T00:00:00Z`).getTime() <= Date.now(), 'Date of birth cannot be in the future')
+  .refine(
+    (value) => new Date(`${value}T00:00:00Z`).getTime() <= Date.now(),
+    'Date of birth cannot be in the future',
+  )
   .refine(
     (value) => ageFromDateOfBirth(value) >= MINIMUM_AGE,
     `You must be at least ${MINIMUM_AGE} years old to use Lynk`,

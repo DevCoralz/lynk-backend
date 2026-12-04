@@ -1,8 +1,13 @@
 import { systemPool } from '../../shared/db/pool.js';
-import { badRequest, forbidden, notFound } from '../../shared/lib/errors.js';
+import { badRequest, notFound } from '../../shared/lib/errors.js';
 import { getOwnedBot, isValidWebhookUrl } from '../../modules/bots/service.js';
 
-export type FlowStep = { id?: string; position: number; action_type: string; action_config: unknown };
+export type FlowStep = {
+  id?: string;
+  position: number;
+  action_type: string;
+  action_config: unknown;
+};
 export type Flow = {
   id: string;
   bot_id: string;
@@ -15,15 +20,35 @@ export type Flow = {
   updated_at: Date;
 };
 
-const TRIGGER_TYPES = ['keyword', 'command', 'schedule', 'new_member', 'status_posted', 'payment_received', 'webhook_in'];
-const ACTION_TYPES = ['send_message', 'send_media', 'send_payment', 'call_webhook', 'set_variable', 'delay', 'branch'];
+const TRIGGER_TYPES = [
+  'keyword',
+  'command',
+  'schedule',
+  'new_member',
+  'status_posted',
+  'payment_received',
+  'webhook_in',
+];
+const ACTION_TYPES = [
+  'send_message',
+  'send_media',
+  'send_payment',
+  'call_webhook',
+  'set_variable',
+  'delay',
+  'branch',
+];
 // Only these action types have a working executor in runFlowsForMessage.
 // The others are accepted by the DB schema but rejected at create/update time
 // until implemented (see §5.3).
 const IMPLEMENTED_ACTIONS = new Set(['send_message', 'set_variable', 'delay', 'call_webhook']);
 
-function validTrigger(t: string) { return TRIGGER_TYPES.includes(t); }
-function validAction(a: string) { return ACTION_TYPES.includes(a) && IMPLEMENTED_ACTIONS.has(a); }
+function validTrigger(t: string) {
+  return TRIGGER_TYPES.includes(t);
+}
+function validAction(a: string) {
+  return ACTION_TYPES.includes(a) && IMPLEMENTED_ACTIONS.has(a);
+}
 
 async function assertBotOwner(ownerId: string, botId: string) {
   await getOwnedBot(ownerId, botId);
@@ -50,7 +75,13 @@ export async function listFlows(ownerId: string, botId: string): Promise<Flow[]>
 export async function createFlow(
   ownerId: string,
   botId: string,
-  input: { name: string; trigger_type: string; trigger_config?: unknown; steps?: { action_type: string; action_config?: unknown }[]; is_enabled?: boolean },
+  input: {
+    name: string;
+    trigger_type: string;
+    trigger_config?: unknown;
+    steps?: { action_type: string; action_config?: unknown }[];
+    is_enabled?: boolean;
+  },
 ): Promise<Flow> {
   await assertBotOwner(ownerId, botId);
   if (!validTrigger(input.trigger_type)) throw badRequest('Invalid trigger_type');
@@ -62,7 +93,13 @@ export async function createFlow(
     const { rows } = await client.query(
       `INSERT INTO bot_flows (bot_id, name, is_enabled, trigger_type, trigger_config)
        VALUES ($1,$2,$3,$4,$5) RETURNING id, bot_id, name, is_enabled, trigger_type, trigger_config, created_at, updated_at`,
-      [botId, input.name, input.is_enabled ?? true, input.trigger_type, JSON.stringify(input.trigger_config ?? {})],
+      [
+        botId,
+        input.name,
+        input.is_enabled ?? true,
+        input.trigger_type,
+        JSON.stringify(input.trigger_config ?? {}),
+      ],
     );
     const flow = rows[0];
     const steps: Flow['steps'] = [];
@@ -106,22 +143,33 @@ export async function updateFlow(
   ownerId: string,
   botId: string,
   flowId: string,
-  input: { name?: string; is_enabled?: boolean; trigger_type?: string; trigger_config?: unknown; steps?: { action_type: string; action_config?: unknown }[] },
+  input: {
+    name?: string;
+    is_enabled?: boolean;
+    trigger_type?: string;
+    trigger_config?: unknown;
+    steps?: { action_type: string; action_config?: unknown }[];
+  },
 ): Promise<Flow> {
   await assertBotOwner(ownerId, botId);
-  const current = await getFlow(ownerId, botId, flowId);
-  if (input.trigger_type && !validTrigger(input.trigger_type)) throw badRequest('Invalid trigger_type');
+  await getFlow(ownerId, botId, flowId);
+  if (input.trigger_type && !validTrigger(input.trigger_type))
+    throw badRequest('Invalid trigger_type');
 
   const client = await systemPool.connect();
   try {
     await client.query('BEGIN');
     const sets: string[] = ['updated_at = now()'];
     const vals: unknown[] = [flowId];
-    const add = (col: string, v: unknown) => { vals.push(v); sets.push(`${col} = $${vals.length}`); };
+    const add = (col: string, v: unknown) => {
+      vals.push(v);
+      sets.push(`${col} = $${vals.length}`);
+    };
     if (input.name !== undefined) add('name', input.name);
     if (input.is_enabled !== undefined) add('is_enabled', input.is_enabled);
     if (input.trigger_type !== undefined) add('trigger_type', input.trigger_type);
-    if (input.trigger_config !== undefined) add('trigger_config', JSON.stringify(input.trigger_config));
+    if (input.trigger_config !== undefined)
+      add('trigger_config', JSON.stringify(input.trigger_config));
     await client.query(`UPDATE bot_flows SET ${sets.join(', ')} WHERE id = $1`, vals);
 
     if (input.steps !== undefined) {
@@ -147,11 +195,19 @@ export async function updateFlow(
 
 export async function deleteFlow(ownerId: string, botId: string, flowId: string): Promise<void> {
   await assertBotOwner(ownerId, botId);
-  const { rowCount } = await systemPool.query('DELETE FROM bot_flows WHERE id = $1 AND bot_id = $2', [flowId, botId]);
+  const { rowCount } = await systemPool.query(
+    'DELETE FROM bot_flows WHERE id = $1 AND bot_id = $2',
+    [flowId, botId],
+  );
   if (!rowCount) throw notFound('Flow not found');
 }
 
-export async function testFlow(ownerId: string, botId: string, flowId: string, sample: unknown): Promise<{ would_fire: boolean; steps: unknown[] }> {
+export async function testFlow(
+  ownerId: string,
+  botId: string,
+  flowId: string,
+  sample: unknown,
+): Promise<{ would_fire: boolean; steps: unknown[] }> {
   const flow = await getFlow(ownerId, botId, flowId);
   const wouldFire = evaluateTrigger(flow, sample);
   return { would_fire: wouldFire, steps: flow.steps };
@@ -169,11 +225,20 @@ export async function listRuns(ownerId: string, botId: string, flowId: string): 
 
 export async function listVariables(ownerId: string, botId: string): Promise<unknown[]> {
   await assertBotOwner(ownerId, botId);
-  const { rows } = await systemPool.query('SELECT key, value, scope FROM bot_variables WHERE bot_id = $1', [botId]);
+  const { rows } = await systemPool.query(
+    'SELECT key, value, scope FROM bot_variables WHERE bot_id = $1',
+    [botId],
+  );
   return rows;
 }
 
-export async function setVariable(ownerId: string, botId: string, key: string, value: string, conversationId?: string | null): Promise<void> {
+export async function setVariable(
+  ownerId: string,
+  botId: string,
+  key: string,
+  value: string,
+  conversationId?: string | null,
+): Promise<void> {
   await assertBotOwner(ownerId, botId);
   const scope = conversationId ? 'conversation' : 'global';
   const conv = conversationId ?? null;
@@ -207,7 +272,9 @@ export async function discoverBots(q?: string): Promise<unknown[]> {
 export async function publishBot(ownerId: string, botId: string): Promise<void> {
   await assertBotOwner(ownerId, botId);
   // mark published
-  await systemPool.query('UPDATE bots SET is_published = true WHERE id = $1', [botId]).catch(() => undefined);
+  await systemPool
+    .query('UPDATE bots SET is_published = true WHERE id = $1', [botId])
+    .catch(() => undefined);
 }
 
 function extractText(sample: unknown): string {
@@ -216,27 +283,33 @@ function extractText(sample: unknown): string {
   if (typeof sample === 'object') {
     const o = sample as any;
     if (typeof o.text === 'string') return o.text;
-    if (o.message && typeof o.message === 'object' && typeof o.message.text === 'string') return o.message.text;
+    if (o.message && typeof o.message === 'object' && typeof o.message.text === 'string')
+      return o.message.text;
     if (typeof o.body === 'string') return o.body;
     if (typeof o.content === 'string') return o.content;
   }
   return '';
 }
 
-export function evaluateTrigger(flow: { is_enabled: boolean; trigger_type: string; trigger_config: unknown }, sample: unknown): boolean {
+export function evaluateTrigger(
+  flow: { is_enabled: boolean; trigger_type: string; trigger_config: unknown },
+  sample: unknown,
+): boolean {
   if (!flow.is_enabled) return false;
   const cfg = (flow.trigger_config ?? {}) as any;
   const text = extractText(sample);
   const lower = text.toLowerCase();
   switch (flow.trigger_type) {
     case 'command': {
-      const cmd = String(cfg.command ?? cfg.cmd ?? cfg.name ?? '').toLowerCase().replace(/^\//, '');
+      const cmd = String(cfg.command ?? cfg.cmd ?? cfg.name ?? '')
+        .toLowerCase()
+        .replace(/^\//, '');
       if (!cmd) return false;
       return lower.startsWith('/' + cmd) || lower === cmd || lower.startsWith(cmd + ' ');
     }
     case 'keyword': {
       const kw = cfg.keyword ?? cfg.keywords ?? cfg.pattern ?? cfg.phrase;
-      const list = Array.isArray(kw) ? kw : (typeof kw === 'string' ? kw.split(',') : []);
+      const list = Array.isArray(kw) ? kw : typeof kw === 'string' ? kw.split(',') : [];
       if (list.length === 0) return true;
       return list.some((k) => lower.includes(String(k).toLowerCase().trim()));
     }
@@ -272,7 +345,11 @@ export async function runFlowsForMessage(
       'SELECT id, position, action_type, action_config FROM bot_flow_steps WHERE flow_id = $1 ORDER BY position ASC',
       [f.id],
     );
-    const flow = { is_enabled: f.is_enabled, trigger_type: f.trigger_type, trigger_config: f.trigger_config };
+    const flow = {
+      is_enabled: f.is_enabled,
+      trigger_type: f.trigger_type,
+      trigger_config: f.trigger_config,
+    };
     if (!evaluateTrigger(flow, { text: message.text ?? '' })) continue;
 
     const { rows: runRows } = await systemPool.query(

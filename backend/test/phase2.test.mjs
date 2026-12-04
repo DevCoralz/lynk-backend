@@ -93,7 +93,6 @@ const db = new EmbeddedPostgres({
 let app;
 let serverUrl;
 let withUser;
-let appPool;
 let closePools;
 const sockets = [];
 
@@ -133,7 +132,6 @@ try {
   const poolModule = await import('../dist/shared/db/pool.js');
   const socketModule = await import('../dist/shared/realtime/socket.js');
   withUser = poolModule.withUser;
-  appPool = poolModule.appPool;
   closePools = poolModule.closePools;
   app = await appModule.buildApp();
   socketModule.attachRealtime(app);
@@ -187,7 +185,10 @@ try {
   );
   checkStatus(
     'creating a conversation before setup returns 403',
-    await call('POST', '/api/v1/conversations', { token: tokenA, payload: { other_user_id: userB.user.id } }),
+    await call('POST', '/api/v1/conversations', {
+      token: tokenA,
+      payload: { other_user_id: userB.user.id },
+    }),
     403,
   );
   checkStatus(
@@ -199,22 +200,34 @@ try {
   console.log('\nusername validation');
   checkStatus(
     'too-short username returns 400',
-    await call('POST', '/api/v1/users/me/check-username', { token: tokenA, payload: { username: 'ab' } }),
+    await call('POST', '/api/v1/users/me/check-username', {
+      token: tokenA,
+      payload: { username: 'ab' },
+    }),
     400,
   );
   checkStatus(
     'username starting with a dot returns 400',
-    await call('POST', '/api/v1/users/me/check-username', { token: tokenA, payload: { username: '.ava' } }),
+    await call('POST', '/api/v1/users/me/check-username', {
+      token: tokenA,
+      payload: { username: '.ava' },
+    }),
     400,
   );
   checkStatus(
     'reserved username returns 400',
-    await call('POST', '/api/v1/users/me/check-username', { token: tokenA, payload: { username: 'admin' } }),
+    await call('POST', '/api/v1/users/me/check-username', {
+      token: tokenA,
+      payload: { username: 'admin' },
+    }),
     400,
   );
   const available = checkStatus(
     'free username reports available',
-    await call('POST', '/api/v1/users/me/check-username', { token: tokenA, payload: { username: 'Ava.Stone' } }),
+    await call('POST', '/api/v1/users/me/check-username', {
+      token: tokenA,
+      payload: { username: 'Ava.Stone' },
+    }),
     200,
   );
   check('usernames are normalised to lowercase', available.json().username === 'ava.stone');
@@ -266,7 +279,10 @@ try {
   );
   check('setup returns the username', setupA.json().user?.username === 'ava.stone');
   check('setup marks the profile complete', setupA.json().user?.profileSetupCompleted === true);
-  check('setup returns the date of birth to its owner', setupA.json().user?.dateOfBirth === '2001-04-12');
+  check(
+    'setup returns the date of birth to its owner',
+    setupA.json().user?.dateOfBirth === '2001-04-12',
+  );
   check('setup never returns a password hash', !setupA.body.includes('password_hash'));
 
   checkStatus(
@@ -297,16 +313,25 @@ try {
   console.log('\nusername change rule');
   const changed = checkStatus(
     'the first username change is allowed',
-    await call('POST', '/api/v1/users/me/change-username', { token: tokenB, payload: { username: 'ben.c' } }),
+    await call('POST', '/api/v1/users/me/change-username', {
+      token: tokenB,
+      payload: { username: 'ben.c' },
+    }),
     200,
   );
   check('the new username is stored', changed.json().user?.username === 'ben.c');
   const cooldown = checkStatus(
     'a second change inside 30 days returns 429',
-    await call('POST', '/api/v1/users/me/change-username', { token: tokenB, payload: { username: 'benjamin' } }),
+    await call('POST', '/api/v1/users/me/change-username', {
+      token: tokenB,
+      payload: { username: 'benjamin' },
+    }),
     429,
   );
-  check('cooldown reports the next allowed date', typeof cooldown.json().error?.details?.nextAllowedAt === 'string');
+  check(
+    'cooldown reports the next allowed date',
+    typeof cooldown.json().error?.details?.nextAllowedAt === 'string',
+  );
   checkStatus(
     'PATCH /users/me cannot change the username',
     await call('PATCH', '/api/v1/users/me', { token: tokenB, payload: { username: 'sneaky' } }),
@@ -314,7 +339,10 @@ try {
   );
   checkStatus(
     'PATCH /users/me accepts a date of birth',
-    await call('PATCH', '/api/v1/users/me', { token: tokenA, payload: { dateOfBirth: '2001-04-12' } }),
+    await call('PATCH', '/api/v1/users/me', {
+      token: tokenA,
+      payload: { dateOfBirth: '2001-04-12' },
+    }),
     200,
   );
 
@@ -344,10 +372,15 @@ try {
     await call('GET', `/api/v1/users/search?q=${encodeURIComponent(emailB)}`, { token: tokenA }),
     200,
   );
-  check('exact email finds the user', byEmail.json().results?.some((row) => row.id === userB.user.id));
+  check(
+    'exact email finds the user',
+    byEmail.json().results?.some((row) => row.id === userB.user.id),
+  );
   const partialEmail = checkStatus(
     'search by partial email returns 200',
-    await call('GET', `/api/v1/users/search?q=${encodeURIComponent(`${stamp}@`)}`, { token: tokenA }),
+    await call('GET', `/api/v1/users/search?q=${encodeURIComponent(`${stamp}@`)}`, {
+      token: tokenA,
+    }),
     200,
   );
   check(
@@ -382,12 +415,18 @@ try {
   console.log('\nconversation creation');
   checkStatus(
     'conversation with yourself returns 400',
-    await call('POST', '/api/v1/conversations', { token: tokenA, payload: { other_user_id: userA.user.id } }),
+    await call('POST', '/api/v1/conversations', {
+      token: tokenA,
+      payload: { other_user_id: userA.user.id },
+    }),
     400,
   );
   checkStatus(
     'conversation with an unfinished profile returns 400',
-    await call('POST', '/api/v1/conversations', { token: tokenA, payload: { other_user_id: userC.user.id } }),
+    await call('POST', '/api/v1/conversations', {
+      token: tokenA,
+      payload: { other_user_id: userC.user.id },
+    }),
     400,
   );
   checkStatus(
@@ -401,20 +440,32 @@ try {
 
   const created = checkStatus(
     'creating a conversation returns 201',
-    await call('POST', '/api/v1/conversations', { token: tokenA, payload: { other_user_id: userB.user.id } }),
+    await call('POST', '/api/v1/conversations', {
+      token: tokenA,
+      payload: { other_user_id: userB.user.id },
+    }),
     201,
   );
   const conversationId = created.json().conversation?.conversation_id;
   check('the conversation has an id', typeof conversationId === 'string');
   check('the conversation reports created', created.json().created === true);
-  check('the other user is attached', created.json().conversation?.other_user?.id === userB.user.id);
+  check(
+    'the other user is attached',
+    created.json().conversation?.other_user?.id === userB.user.id,
+  );
 
   const again = checkStatus(
     'creating the same conversation again returns 200',
-    await call('POST', '/api/v1/conversations', { token: tokenB, payload: { other_user_id: userA.user.id } }),
+    await call('POST', '/api/v1/conversations', {
+      token: tokenB,
+      payload: { other_user_id: userA.user.id },
+    }),
     200,
   );
-  check('the same conversation comes back', again.json().conversation?.conversation_id === conversationId);
+  check(
+    'the same conversation comes back',
+    again.json().conversation?.conversation_id === conversationId,
+  );
   check('duplicate creation is not reported as created', again.json().created === false);
 
   const details = checkStatus(
@@ -427,12 +478,18 @@ try {
   console.log('\nmessages');
   checkStatus(
     'an empty message returns 400',
-    await call('POST', `/api/v1/conversations/${conversationId}/messages`, { token: tokenA, payload: { text: '' } }),
+    await call('POST', `/api/v1/conversations/${conversationId}/messages`, {
+      token: tokenA,
+      payload: { text: '' },
+    }),
     400,
   );
   checkStatus(
     'a whitespace-only message returns 400',
-    await call('POST', `/api/v1/conversations/${conversationId}/messages`, { token: tokenA, payload: { text: '   ' } }),
+    await call('POST', `/api/v1/conversations/${conversationId}/messages`, {
+      token: tokenA,
+      payload: { text: '   ' },
+    }),
     400,
   );
   checkStatus(
@@ -472,7 +529,9 @@ try {
 
   const history = checkStatus(
     'history returns 200',
-    await call('GET', `/api/v1/conversations/${conversationId}/messages?limit=1`, { token: tokenA }),
+    await call('GET', `/api/v1/conversations/${conversationId}/messages?limit=1`, {
+      token: tokenA,
+    }),
     200,
   );
   check('history is newest first', history.json().messages?.[0]?.text === 'hi alert(1)there');
@@ -553,10 +612,11 @@ try {
   let insertBlocked = false;
   try {
     await withUser(userC.user.id, (client) =>
-      client.query(
-        'INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1, $2, $3)',
-        [conversationId, userC.user.id, 'sneaky'],
-      ),
+      client.query('INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1, $2, $3)', [
+        conversationId,
+        userC.user.id,
+        'sneaky',
+      ]),
     );
   } catch {
     insertBlocked = true;
@@ -566,10 +626,11 @@ try {
   let spoofBlocked = false;
   try {
     await withUser(userA.user.id, (client) =>
-      client.query(
-        'INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1, $2, $3)',
-        [conversationId, userB.user.id, 'spoofed'],
-      ),
+      client.query('INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1, $2, $3)', [
+        conversationId,
+        userB.user.id,
+        'spoofed',
+      ]),
     );
   } catch {
     spoofBlocked = true;
@@ -577,8 +638,16 @@ try {
   check('RLS blocks a spoofed sender_id', spoofBlocked);
 
   console.log('\nreal-time delivery');
-  const socketA = ioClient(serverUrl, { auth: { token: tokenA }, transports: ['websocket'], reconnection: false });
-  const socketB = ioClient(serverUrl, { auth: { token: tokenB }, transports: ['websocket'], reconnection: false });
+  const socketA = ioClient(serverUrl, {
+    auth: { token: tokenA },
+    transports: ['websocket'],
+    reconnection: false,
+  });
+  const socketB = ioClient(serverUrl, {
+    auth: { token: tokenB },
+    transports: ['websocket'],
+    reconnection: false,
+  });
   sockets.push(socketA, socketB);
   await Promise.all([once(socketA, 'connect'), once(socketB, 'connect')]);
   check('both clients connect', socketA.connected && socketB.connected);
@@ -591,11 +660,17 @@ try {
   const typingPromise = once(socketB, 'typing');
   socketA.emit('typing:start', { conversation_id: conversationId });
   const typing = await typingPromise;
-  check('typing:start reaches the other participant', typing.user_id === userA.user.id && typing.is_typing === true);
+  check(
+    'typing:start reaches the other participant',
+    typing.user_id === userA.user.id && typing.is_typing === true,
+  );
 
   const incoming = once(socketB, 'message:new');
   await sleep(1100);
-  const ack = await emitAck(socketA, 'message:send', { conversation_id: conversationId, text: 'live hello' });
+  const ack = await emitAck(socketA, 'message:send', {
+    conversation_id: conversationId,
+    text: 'live hello',
+  });
   check('message:send is acknowledged', ack?.ok === true, ack);
   const delivered = await incoming;
   check('the other participant receives message:new', delivered.text === 'live hello');
@@ -606,19 +681,32 @@ try {
   const readPayload = await readEvent;
   check('message:read reaches the sender', readPayload.reader_id === userB.user.id);
 
-  const badSocket = ioClient(serverUrl, { auth: { token: 'not-a-jwt' }, transports: ['websocket'], reconnection: false });
+  const badSocket = ioClient(serverUrl, {
+    auth: { token: 'not-a-jwt' },
+    transports: ['websocket'],
+    reconnection: false,
+  });
   const badError = await once(badSocket, 'connect_error');
   check('an invalid token is rejected', badError.message === 'unauthorized');
   badSocket.close();
 
-  const unready = ioClient(serverUrl, { auth: { token: tokenC }, transports: ['websocket'], reconnection: false });
+  const unready = ioClient(serverUrl, {
+    auth: { token: tokenC },
+    transports: ['websocket'],
+    reconnection: false,
+  });
   const unreadyError = await once(unready, 'connect_error');
-  check('an unfinished profile cannot open a socket', unreadyError.message === 'profile_setup_required');
+  check(
+    'an unfinished profile cannot open a socket',
+    unreadyError.message === 'profile_setup_required',
+  );
   unready.close();
 
   const persisted = checkStatus(
     'socket messages are persisted',
-    await call('GET', `/api/v1/conversations/${conversationId}/messages?limit=5`, { token: tokenA }),
+    await call('GET', `/api/v1/conversations/${conversationId}/messages?limit=5`, {
+      token: tokenA,
+    }),
     200,
   );
   check(
@@ -631,7 +719,7 @@ try {
   console.log('\nmessage deletion and leaving');
   const sentByA = firstMessage.json().message.message_id;
   checkStatus(
-    'a user cannot delete the other user\'s message',
+    "a user cannot delete the other user's message",
     await call('DELETE', `/api/v1/messages/${sentByA}`, { token: tokenB }),
     404,
   );
@@ -640,7 +728,11 @@ try {
     await call('DELETE', `/api/v1/messages/${sentByA}`, { token: tokenA }),
     200,
   );
-  const afterDelete = await call('GET', `/api/v1/conversations/${conversationId}/messages?limit=50`, { token: tokenB });
+  const afterDelete = await call(
+    'GET',
+    `/api/v1/conversations/${conversationId}/messages?limit=50`,
+    { token: tokenB },
+  );
   const deletedRow = afterDelete.json().messages?.find((message) => message.message_id === sentByA);
   check('a deleted message is flagged', deletedRow?.deleted === true);
 
@@ -661,10 +753,16 @@ try {
   );
   const reopened = checkStatus(
     'messaging again brings the conversation back',
-    await call('POST', '/api/v1/conversations', { token: tokenB, payload: { other_user_id: userA.user.id } }),
+    await call('POST', '/api/v1/conversations', {
+      token: tokenB,
+      payload: { other_user_id: userA.user.id },
+    }),
     200,
   );
-  check('the same conversation is reused', reopened.json().conversation?.conversation_id === conversationId);
+  check(
+    'the same conversation is reused',
+    reopened.json().conversation?.conversation_id === conversationId,
+  );
   const listBReopened = await call('GET', '/api/v1/conversations', { token: tokenB });
   check(
     'the conversation is visible again',

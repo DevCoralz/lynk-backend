@@ -44,10 +44,10 @@ async function mediaSummary(mediaId: string) {
 
 async function recordError(botId: string, message: string) {
   await systemPool
-    .query(
-      'UPDATE bots SET last_error_message = $2, last_error_at = now() WHERE id = $1',
-      [botId, message.slice(0, 500)],
-    )
+    .query('UPDATE bots SET last_error_message = $2, last_error_at = now() WHERE id = $1', [
+      botId,
+      message.slice(0, 500),
+    ])
     .catch(() => undefined);
 }
 
@@ -80,10 +80,9 @@ export async function deliverWebhook(
       });
 
       if (response.ok) {
-        await systemPool.query(
-          'UPDATE bot_updates SET delivered_at = now() WHERE update_id = $1',
-          [updateId],
-        );
+        await systemPool.query('UPDATE bot_updates SET delivered_at = now() WHERE update_id = $1', [
+          updateId,
+        ]);
         await systemPool.query(
           'UPDATE bots SET last_error_message = NULL, last_error_at = NULL WHERE id = $1',
           [bot.id],
@@ -331,11 +330,7 @@ export async function dropPendingUpdates(botId: string): Promise<void> {
   await systemPool.query('DELETE FROM bot_updates WHERE bot_id = $1', [botId]);
 }
 
-export async function setWebhook(
-  botId: string,
-  url: string,
-  secret: string | null,
-): Promise<void> {
+export async function setWebhook(botId: string, url: string, secret: string | null): Promise<void> {
   await systemPool.query(
     `UPDATE bots SET webhook_url = $2, webhook_secret = $3,
             last_error_message = NULL, last_error_at = NULL, updated_at = now()
@@ -354,8 +349,8 @@ export async function clearWebhook(botId: string): Promise<void> {
 }
 
 export async function setBotCommands(botId: string, commands: unknown): Promise<void> {
-  await systemPool.query(
-    'UPDATE bots SET commands = $2, updated_at = now() WHERE id = $1',
-    [botId, JSON.stringify(commands)],
-  );
+  await systemPool.query('UPDATE bots SET commands = $2, updated_at = now() WHERE id = $1', [
+    botId,
+    JSON.stringify(commands),
+  ]);
 }

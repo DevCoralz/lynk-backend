@@ -1,9 +1,5 @@
 import { z } from 'zod';
-import {
-  dateOfBirthSchema,
-  profilePicSchema,
-  usernameSchema,
-} from '../../shared/lib/username.js';
+import { dateOfBirthSchema, profilePicSchema, usernameSchema } from '../../shared/lib/username.js';
 
 export const idSchema = z.string().uuid('Not a valid user id');
 
