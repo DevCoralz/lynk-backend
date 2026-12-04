@@ -612,20 +612,48 @@ export async function handleChainWebhook(chain: string, payload: any): Promise<v
     const wallet = walletRows.rows[0] as { id: string; chain: string; user_id: string } | undefined;
 
     if (wallet) {
-      // Idempotency: skip if we already have a transaction with this hash.
-      if (hash) {
-        const { rows: existing } = await systemPool.query(
-          'SELECT id FROM wallet_transactions WHERE chain_tx_hash = $1',
-          [hash],
-        );
-        if (existing[0]) return;
-      }
-
       // Only treat as deposit if not explicitly an outbound status update.
       if (direction !== 'out') {
         const client = await systemPool.connect();
         try {
           await client.query('BEGIN');
+
+          // Idempotency, part 1: if a transaction with this chain hash already
+          // exists (an outbound send, or a deposit credited by an earlier
+          // delivery), never credit it again.
+          if (hash) {
+            const { rows: existing } = await client.query(
+              'SELECT id FROM wallet_transactions WHERE chain_tx_hash = $1 LIMIT 1',
+              [hash],
+            );
+            if (existing[0]) {
+              await client.query('COMMIT');
+              return;
+            }
+          }
+
+          // Idempotency, part 2: claim the chain transaction. A unique index on
+          // (chain, tx_hash) makes this the arbiter between concurrent
+          // deliveries: the loser inserts nothing and must not touch the
+          // balance. Doing the claim in the same transaction as the credit is
+          // what closes the check-then-credit race; a check outside the
+          // transaction lets two deliveries both decide they are first.
+          if (hash) {
+            const claim = await client.query(
+              `INSERT INTO chain_webhook_events (chain, tx_hash)
+               VALUES ($1, $2)
+               ON CONFLICT DO NOTHING
+               RETURNING id`,
+              [chain.toLowerCase(), hash.toLowerCase()],
+            );
+            if (claim.rowCount === 0) {
+              await client.query('COMMIT');
+              return;
+            }
+          }
+
+          // Without a hash there is nothing to deduplicate on; such deliveries
+          // are credited as before.
           await client.query(
             `INSERT INTO wallet_balances (wallet_id, asset_symbol, balance, updated_at)
              VALUES ($1,$2,0,now()) ON CONFLICT (wallet_id, asset_symbol) DO NOTHING`,

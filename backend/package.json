@@ -15,7 +15,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:migrate": "node dist/shared/db/migrate.js",
-    "test": "npm run build && node test/phase1.test.mjs && node test/phase2.test.mjs && node test/phase3.test.mjs && node test/bots.test.mjs && node test/webhook-retry.test.mjs && node test/phase4.test.mjs && node test/contacts.test.mjs",
+    "test": "npm run build && node test/phase1.test.mjs && node test/phase2.test.mjs && node test/phase3.test.mjs && node test/bots.test.mjs && node test/webhook-retry.test.mjs && node test/wallet-webhook.test.mjs && node test/phase4.test.mjs && node test/contacts.test.mjs",
     "test:telegram": "npm run build && node test/telegram-api.test.mjs",
     "openapi:generate": "tsx scripts/generate-openapi.ts"
   },
