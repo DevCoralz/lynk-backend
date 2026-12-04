@@ -1,0 +1,134 @@
+import { useState } from "react";
+import Logo from "./components/Logo";
+import ConfirmModal from "./components/ConfirmModal";
+import CountryPicker from "./components/CountryPicker";
+import { countries } from "./data/countries";
+import type { Country } from "./data/countries";
+import "./index.css";
+
+type Tab = "phone" | "email";
+
+export default function App() {
+  const [tab, setTab] = useState<Tab>("phone");
+  const [country, setCountry] = useState<Country>(
+    () => countries.find((c) => c.code === "NG") ?? countries[0],
+  );
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [modalOpen, setModalOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  const value =
+    tab === "phone" ? `${country.dialCode} ${phone}`.trim() : email;
+  const canContinue = tab === "phone" ? phone.trim().length >= 7 : email.includes("@");
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canContinue) return;
+    setSent(false);
+    setModalOpen(true);
+  }
+
+  function handleConfirm() {
+    setLoading(true);
+    // OTP flow lands with the onboarding work; simulate the request here.
+    window.setTimeout(() => {
+      setLoading(false);
+      setModalOpen(false);
+      setSent(true);
+    }, 1100);
+  }
+
+  function handleCancel() {
+    if (loading) return;
+    setModalOpen(false);
+  }
+
+  return (
+    <div className="app">
+      <header className="header">
+        <Logo />
+        <div className="app-name">
+          <span className="lynk">Lynk</span>
+          <span className="chat">Chat</span>
+        </div>
+        <div className="tagline">Connect. Chat. Share.</div>
+      </header>
+
+      <form className="form" onSubmit={handleSubmit} noValidate>
+        <div className="tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "phone"}
+            className={`tab ${tab === "phone" ? "active" : ""}`}
+            onClick={() => setTab("phone")}
+          >
+            Phone Number
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "email"}
+            className={`tab ${tab === "email" ? "active" : ""}`}
+            onClick={() => setTab("email")}
+          >
+            Email
+          </button>
+        </div>
+
+        {tab === "phone" ? (
+          <div className="input-group">
+            <CountryPicker value={country} onChange={setCountry} />
+            <input
+              className="phone-input"
+              type="tel"
+              inputMode="numeric"
+              autoComplete="tel"
+              placeholder="Enter your phone number"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, ""))}
+            />
+          </div>
+        ) : (
+          <div className="input-group">
+            <input
+              className="phone-input email-input"
+              type="email"
+              autoComplete="email"
+              placeholder="Enter your email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+        )}
+
+        <button
+          type="submit"
+          className="continue-btn"
+          disabled={!canContinue || loading}
+        >
+          Continue
+        </button>
+
+        {sent && (
+          <div className="sent-note" role="status">
+            Code sent. Check your {tab === "phone" ? "messages" : "inbox"}.
+          </div>
+        )}
+      </form>
+
+      <div className="home-indicator" />
+
+      <ConfirmModal
+        open={modalOpen}
+        value={value}
+        kind={tab}
+        loading={loading}
+        onCancel={handleCancel}
+        onConfirm={handleConfirm}
+      />
+    </div>
+  );
+}

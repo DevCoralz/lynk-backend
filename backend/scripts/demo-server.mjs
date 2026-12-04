@@ -75,7 +75,7 @@ try {
   });
 
   console.log('> applying migrations');
-  await execFileAsync(process.execPath, [join(root, 'dist/db/migrate.js')], {
+  await execFileAsync(process.execPath, [join(root, 'dist/shared/db/migrate.js')], {
     cwd: root,
     env: process.env,
   });
@@ -201,7 +201,7 @@ try {
 
   console.log(`> starting the API on http://0.0.0.0:${apiPort}`);
   const { buildApp } = await import('../dist/app.js');
-  const { attachRealtime } = await import('../dist/realtime/socket.js');
+  const { attachRealtime } = await import('../dist/shared/realtime/socket.js');
   app = await buildApp();
   // Socket.IO shares the HTTP server, exactly like src/server.ts.
   attachRealtime(app);
