@@ -868,3 +868,176 @@ body {
     margin-top: 8px;
   }
 }
+
+/* Verification code screen */
+.back-btn {
+  position: absolute;
+  top: 12px;
+  left: 2px;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #079bea;
+  cursor: pointer;
+}
+
+.back-btn:hover {
+  background: var(--surface-muted);
+}
+
+.back-btn:focus-visible {
+  outline: 3px solid rgba(7, 155, 234, 0.35);
+  outline-offset: 2px;
+}
+
+.back-btn svg {
+  width: 11px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.otp-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+
+.otp-header .logo {
+  width: 48px;
+  height: 48px;
+  margin-bottom: 6px;
+}
+
+.otp-header .app-name {
+  font-size: 26px;
+  line-height: 1.08;
+  letter-spacing: -.6px;
+  font-weight: 750;
+}
+
+.otp-form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+
+.otp-title {
+  margin-top: 24px;
+  font-size: 22px;
+  line-height: 1.2;
+  font-weight: 750;
+  letter-spacing: -.4px;
+  color: var(--text-strong);
+  text-align: center;
+}
+
+.otp-hint {
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: #777982;
+  text-align: center;
+}
+
+.otp-value {
+  margin-top: 1px;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--text-strong);
+  text-align: center;
+  word-break: break-word;
+}
+
+.otp-boxes {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  margin-top: 24px;
+}
+
+.otp-box {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 56px;
+  border: 1px solid #e6e6eb;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 22px;
+  font-weight: 650;
+  text-align: center;
+  outline: none;
+  caret-color: #079bea;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+.otp-box:focus {
+  border-color: #079bea;
+  box-shadow: 0 0 0 3px rgba(7, 155, 234, 0.12);
+}
+
+.otp-resend {
+  margin-top: 20px;
+  font-size: 14px;
+  color: #777982;
+  text-align: center;
+  min-height: 20px;
+}
+
+.otp-timer {
+  color: #079bea;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.otp-resend-btn {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: #079bea;
+  cursor: pointer;
+}
+
+.otp-continue {
+  margin-top: 26px;
+}
+
+@media (max-height: 700px) {
+  .otp-header .logo {
+    width: 42px;
+    height: 42px;
+  }
+  .otp-header .app-name {
+    font-size: 24px;
+  }
+  .otp-title {
+    margin-top: 18px;
+  }
+  .otp-boxes {
+    margin-top: 18px;
+  }
+  .otp-box {
+    height: 50px;
+  }
+  .otp-resend {
+    margin-top: 14px;
+  }
+  .otp-continue {
+    margin-top: 18px;
+  }
+}
