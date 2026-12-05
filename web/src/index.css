@@ -642,10 +642,10 @@ body {
 /* LynkChat reference-screen layout */
 .app {
   width: 100%;
-  max-width: 380px;
+  max-width: 390px;
   min-height: 100svh;
-  justify-content: flex-start;
-  padding: clamp(52px, 8vh, 84px) 18px 24px;
+  justify-content: center;
+  padding: 24px 40px;
   animation: none;
 }
 
@@ -656,21 +656,21 @@ body {
 }
 
 .header > .logo {
-  width: 88px;
-  height: 88px;
+  width: 48px;
+  height: 48px;
   margin-bottom: 6px;
 }
 
 .app-name {
-  font-size: 32px;
+  font-size: 26px;
   line-height: 1.08;
-  letter-spacing: -1px;
+  letter-spacing: -.6px;
   font-weight: 750;
 }
 
 .tagline {
   margin-top: 8px;
-  font-size: 15px;
+  font-size: 13px;
   letter-spacing: .1px;
   color: #777982;
 }
@@ -772,8 +772,8 @@ body {
 
 /* Keep the existing theme switch available without disturbing the reference layout. */
 .theme-toggle {
-  top: -46px;
-  right: 0;
+  top: 8px;
+  right: 8px;
   width: 34px;
   height: 34px;
   border: 0;
@@ -852,17 +852,17 @@ body {
 
 @media (max-height: 700px) {
   .app {
-    padding-top: 36px;
+    padding: 16px 40px;
   }
   .header {
     margin-bottom: 24px;
   }
   .header > .logo {
-    width: 72px;
-    height: 72px;
+    width: 42px;
+    height: 42px;
   }
   .app-name {
-    font-size: 28px;
+    font-size: 24px;
   }
   .tagline {
     margin-top: 8px;
