@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import Logo from "./components/Logo";
 import ConfirmModal from "./components/ConfirmModal";
 import CountryPicker from "./components/CountryPicker";
+import ThemeToggle from "./components/ThemeToggle";
+import VerificationCode from "./components/VerificationCode";
 import { countries } from "./data/countries";
 import type { Country } from "./data/countries";
 import "./index.css";
@@ -10,6 +12,7 @@ type Tab = "phone" | "email";
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("phone");
+  const [step, setStep] = useState<"form" | "code">("form");
   const [darkMode, setDarkMode] = useState(() => {
     try {
       return window.localStorage.getItem("lynk-theme") === "dark";
@@ -33,7 +36,6 @@ export default function App() {
   const [email, setEmail] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [sent, setSent] = useState(false);
 
   const value =
     tab === "phone" ? `${country.dialCode} ${phone}`.trim() : email;
@@ -42,17 +44,15 @@ export default function App() {
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!canContinue) return;
-    setSent(false);
     setModalOpen(true);
   }
 
   function handleConfirm() {
     setLoading(true);
-    // OTP flow lands with the onboarding work; simulate the request here.
     window.setTimeout(() => {
       setLoading(false);
       setModalOpen(false);
-      setSent(true);
+      setStep("code");
     }, 1100);
   }
 
@@ -61,28 +61,20 @@ export default function App() {
     setModalOpen(false);
   }
 
+  if (step === "code") {
+    return (
+      <div className="app">
+        <ThemeToggle darkMode={darkMode} onToggle={() => setDarkMode((c) => !c)} />
+        <VerificationCode value={value} onBack={() => setStep("form")} />
+        <div className="home-indicator" />
+      </div>
+    );
+  }
+
   return (
     <div className="app">
       <header className="header">
-        <button
-          type="button"
-          className="theme-toggle"
-          onClick={() => setDarkMode((current) => !current)}
-          aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
-          aria-pressed={darkMode}
-          title={darkMode ? "Switch to light mode" : "Switch to dark mode"}
-        >
-          {darkMode ? (
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="4" />
-              <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
-            </svg>
-          ) : (
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M20.2 15.3A8.5 8.5 0 0 1 8.7 3.8 8.5 8.5 0 1 0 20.2 15.3Z" />
-            </svg>
-          )}
-        </button>
+        <ThemeToggle darkMode={darkMode} onToggle={() => setDarkMode((c) => !c)} />
         <Logo />
         <div className="app-name">
           <span className="lynk">Lynk</span>
@@ -146,12 +138,6 @@ export default function App() {
         >
           Continue
         </button>
-
-        {sent && (
-          <div className="sent-note" role="status">
-            Code sent. Check your {tab === "phone" ? "messages" : "inbox"}.
-          </div>
-        )}
       </form>
 
       <div className="home-indicator" />
