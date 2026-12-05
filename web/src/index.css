@@ -789,6 +789,8 @@ body {
   border-radius: 28px 28px 0 0;
   padding: 12px 22px 30px;
   max-width: 460px;
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
 }
 
 .modal-handle {
