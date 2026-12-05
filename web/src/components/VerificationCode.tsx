@@ -7,7 +7,12 @@ const RESEND_SECONDS = 56;
 type Props = {
   value: string;
   onBack: () => void;
-  onVerified: () => void;
+  onVerify: (code: string) => void;
+  onResend: () => Promise<void> | void;
+  busy: boolean;
+  error: string;
+  /** Increments on every rejected code so the boxes clear for another try. */
+  errorKey: number;
 };
 
 function formatTime(total: number) {
@@ -16,7 +21,15 @@ function formatTime(total: number) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-export default function VerificationCode({ value, onBack, onVerified }: Props) {
+export default function VerificationCode({
+  value,
+  onBack,
+  onVerify,
+  onResend,
+  busy,
+  error,
+  errorKey,
+}: Props) {
   const [digits, setDigits] = useState<string[]>(Array(LENGTH).fill(""));
   const [seconds, setSeconds] = useState(RESEND_SECONDS);
   const inputs = useRef<Array<HTMLInputElement | null>>([]);
@@ -31,11 +44,24 @@ export default function VerificationCode({ value, onBack, onVerified }: Props) {
     return () => window.clearTimeout(timer);
   }, [seconds]);
 
+  // A rejected code should not have to be cleared by hand.
+  useEffect(() => {
+    if (!errorKey) return;
+    setDigits(Array(LENGTH).fill(""));
+    inputs.current[0]?.focus();
+  }, [errorKey]);
+
   const code = digits.join("");
   const complete = code.length === LENGTH;
 
   function fillFrom(index: number, raw: string) {
-    const chars = raw.replace(/\D/g, "");
+    let chars = raw.replace(/\D/g, "");
+    // Typing into a box that already holds a digit replaces it instead of
+    // merging the old and new characters.
+    const current = digits[index];
+    if (current && chars.length === current.length + 1 && chars.startsWith(current)) {
+      chars = chars.slice(current.length);
+    }
     if (!chars) {
       setDigits((current) => current.map((digit, i) => (i === index ? "" : digit)));
       return;
@@ -62,14 +88,15 @@ export default function VerificationCode({ value, onBack, onVerified }: Props) {
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!complete) return;
-    onVerified();
+    if (!complete || busy) return;
+    onVerify(code);
   }
 
   function handleResend() {
     setDigits(Array(LENGTH).fill(""));
     setSeconds(RESEND_SECONDS);
     inputs.current[0]?.focus();
+    void onResend();
   }
 
   return (
@@ -125,10 +152,15 @@ export default function VerificationCode({ value, onBack, onVerified }: Props) {
           )}
         </p>
 
-        <button type="submit" className="continue-btn otp-continue" disabled={!complete}>
-          Continue
+        <button type="submit" className="continue-btn otp-continue" disabled={!complete || busy}>
+          {busy ? <span className="spinner" aria-hidden /> : "Continue"}
         </button>
 
+        {error && (
+          <p className="otp-error" role="alert">
+            {error}
+          </p>
+        )}
       </form>
     </>
   );

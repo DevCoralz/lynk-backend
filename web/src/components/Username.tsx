@@ -5,9 +5,11 @@ const USERNAME_PATTERN = /^[A-Za-z0-9_]{3,20}$/;
 type Props = {
   onBack: () => void;
   onSubmit: (username: string) => void;
+  busy: boolean;
+  error: string;
 };
 
-export default function Username({ onBack, onSubmit }: Props) {
+export default function Username({ onBack, onSubmit, busy, error }: Props) {
   const [value, setValue] = useState("");
   const input = useRef<HTMLInputElement>(null);
 
@@ -29,7 +31,7 @@ export default function Username({ onBack, onSubmit }: Props) {
         className="username-form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (valid) onSubmit(value);
+          if (valid && !busy) onSubmit(value);
         }}
         noValidate
       >
@@ -85,9 +87,15 @@ export default function Username({ onBack, onSubmit }: Props) {
           (e.g. Coralz_Dev)
         </p>
 
-        <button type="submit" className="continue-btn username-continue" disabled={!valid}>
-          Continue
+        <button type="submit" className="continue-btn username-continue" disabled={!valid || busy}>
+          {busy ? <span className="spinner" aria-hidden /> : "Continue"}
         </button>
+
+        {error && (
+          <p className="username-error" role="alert">
+            {error}
+          </p>
+        )}
       </form>
     </>
   );

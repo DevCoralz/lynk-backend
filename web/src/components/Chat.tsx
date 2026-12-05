@@ -1,16 +1,20 @@
+import type { User } from "../lib/api";
+
 type Props = {
-  username: string;
+  user: User;
   onLogout: () => void;
 };
 
-export default function Chat({ username, onLogout }: Props) {
+export default function Chat({ user, onLogout }: Props) {
+  const handle = user.username ? `@${user.username}` : user.name;
+
   return (
     <>
       <header className="chat-bar">
         <div className="chat-brand">
           <span className="lynk">Lynk</span>
           <span className="chat">Chat</span>
-          <span className="chat-handle">@{username}</span>
+          <span className="chat-handle">{handle}</span>
         </div>
         <button type="button" className="chat-logout" onClick={onLogout}>
           Log out

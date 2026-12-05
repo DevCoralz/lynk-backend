@@ -1240,3 +1240,14 @@ body {
     margin-top: 14px;
   }
 }
+
+/* Inline API errors */
+.form-error,
+.otp-error,
+.username-error {
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #d64545;
+  text-align: center;
+}

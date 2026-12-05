@@ -69,8 +69,10 @@ try {
     DATABASE_URL: ownerUrl,
     APP_DATABASE_URL: `postgres://lynk_app:lynk_app_demo@127.0.0.1:${dbPort}/lynk`,
     JWT_SECRET: 'lynk_demo_secret_0123456789abcdef0123456789',
-    CORS_ORIGINS: '*',
-    PUBLIC_APP_URL: 'http://localhost:5173',
+    // Set CORS_ORIGINS when a browser on another origin (a deployed preview)
+    // needs to talk to this throw-away stack.
+    CORS_ORIGINS: process.env.CORS_ORIGINS ?? '*',
+    PUBLIC_APP_URL: process.env.PUBLIC_APP_URL ?? 'http://localhost:5173',
     BCRYPT_ROUNDS: '10',
   });
 
