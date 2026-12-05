@@ -6,7 +6,8 @@ import ThemeToggle from "./components/ThemeToggle";
 import VerificationCode from "./components/VerificationCode";
 import Username from "./components/Username";
 import Chat from "./components/Chat";
-import { findAccount, saveAccount } from "./lib/accounts";
+import { ApiError, completeSignUp, signOut, startSignIn, verifyCode } from "./lib/api";
+import { clearSession, loadSession, saveSession } from "./lib/session";
 import { countries } from "./data/countries";
 import type { Country } from "./data/countries";
 import "./index.css";
@@ -14,10 +15,14 @@ import "./index.css";
 type Tab = "phone" | "email";
 type Step = "form" | "code" | "username" | "chat";
 
+function messageOf(error: unknown) {
+  return error instanceof ApiError ? error.message : "Something went wrong. Please try again.";
+}
+
 export default function App() {
+  const [session, setSession] = useState(loadSession);
+  const [step, setStep] = useState<Step>(session ? "chat" : "form");
   const [tab, setTab] = useState<Tab>("phone");
-  const [step, setStep] = useState<Step>("form");
-  const [username, setUsername] = useState("");
   const [darkMode, setDarkMode] = useState(() => {
     try {
       return window.localStorage.getItem("lynk-theme") === "dark";
@@ -34,65 +39,133 @@ export default function App() {
       // Theme still works for this session when storage is unavailable.
     }
   }, [darkMode]);
+
   const [country, setCountry] = useState<Country>(
     () => countries.find((c) => c.code === "NG") ?? countries[0],
   );
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [codeError, setCodeError] = useState("");
+  const [codeErrorKey, setCodeErrorKey] = useState(0);
+  const [ticket, setTicket] = useState<string | null>(null);
+  const [signupBusy, setSignupBusy] = useState(false);
+  const [usernameError, setUsernameError] = useState("");
+  const [formError, setFormError] = useState("");
 
-  const value =
-    tab === "phone" ? `${country.dialCode} ${phone}`.trim() : email;
+  const value = tab === "phone" ? `${country.dialCode} ${phone}`.trim() : email;
   const canContinue = tab === "phone" ? phone.trim().length >= 7 : email.includes("@");
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!canContinue) return;
+    setFormError("");
     setModalOpen(true);
   }
 
-  function handleConfirm() {
-    setLoading(true);
-    window.setTimeout(() => {
-      setLoading(false);
+  async function handleConfirm() {
+    if (starting) return;
+    setStarting(true);
+    try {
+      const challenge = await startSignIn(value, tab);
+      setChallengeId(challenge.challenge_id);
+      setCodeError("");
       setModalOpen(false);
       setStep("code");
-    }, 1100);
+    } catch (error) {
+      setModalOpen(false);
+      setFormError(messageOf(error));
+    } finally {
+      setStarting(false);
+    }
   }
 
   function handleCancel() {
-    if (loading) return;
+    if (starting) return;
     setModalOpen(false);
   }
 
-  // Returning accounts go straight to their chats; new ones pick a username first.
-  function handleVerified() {
-    const existing = findAccount(value);
-    if (existing) {
-      setUsername(existing.username);
-      setStep("chat");
-      return;
+  async function handleVerify(code: string) {
+    if (!challengeId || verifyBusy) return;
+    setVerifyBusy(true);
+    setCodeError("");
+    try {
+      const result = await verifyCode(challengeId, code);
+      if (result.status === "authenticated") {
+        const next = { user: result.user, tokens: result.tokens };
+        saveSession(next);
+        setSession(next);
+        setStep("chat");
+        return;
+      }
+      setTicket(result.ticket);
+      setUsernameError("");
+      setStep("username");
+    } catch (error) {
+      setCodeError(messageOf(error));
+      setCodeErrorKey((key) => key + 1);
+    } finally {
+      setVerifyBusy(false);
     }
-    setStep("username");
   }
 
-  function handleUsername(name: string) {
-    saveAccount({ identifier: value, username: name });
-    setUsername(name);
-    setStep("chat");
+  /** A new code for the same number/email also replaces the challenge. */
+  async function handleResend() {
+    setCodeError("");
+    try {
+      const challenge = await startSignIn(value, tab);
+      setChallengeId(challenge.challenge_id);
+    } catch (error) {
+      setCodeError(messageOf(error));
+    }
+  }
+
+  async function handleUsername(username: string) {
+    if (!ticket || signupBusy) return;
+    setSignupBusy(true);
+    setUsernameError("");
+    try {
+      const result = await completeSignUp(ticket, username);
+      const next = { user: result.user, tokens: result.tokens };
+      saveSession(next);
+      setSession(next);
+      setStep("chat");
+    } catch (error) {
+      setUsernameError(messageOf(error));
+    } finally {
+      setSignupBusy(false);
+    }
+  }
+
+  /** Going back needs a fresh challenge: the verified one has been used. */
+  async function handleBackToCode() {
+    await handleResend();
+    setStep("code");
   }
 
   function handleLogout() {
-    setUsername("");
+    const refreshToken = session?.tokens.refreshToken;
+    if (refreshToken) void signOut(refreshToken);
+    clearSession();
+    setSession(null);
+    setChallengeId(null);
+    setTicket(null);
+    setPhone("");
+    setEmail("");
+    setFormError("");
+    setCodeError("");
+    setUsernameError("");
     setStep("form");
   }
 
-  if (step === "chat") {
+  if (step === "chat" && session) {
     return (
       <div className="app app--chat">
         <ThemeToggle darkMode={darkMode} onToggle={() => setDarkMode((c) => !c)} />
-        <Chat username={username} onLogout={handleLogout} />
+        <Chat user={session.user} onLogout={handleLogout} />
         <div className="home-indicator" />
       </div>
     );
@@ -102,7 +175,12 @@ export default function App() {
     return (
       <div className="app">
         <ThemeToggle darkMode={darkMode} onToggle={() => setDarkMode((c) => !c)} />
-        <Username onBack={() => setStep("code")} onSubmit={handleUsername} />
+        <Username
+          onBack={handleBackToCode}
+          onSubmit={handleUsername}
+          busy={signupBusy}
+          error={usernameError}
+        />
         <div className="home-indicator" />
       </div>
     );
@@ -112,7 +190,19 @@ export default function App() {
     return (
       <div className="app">
         <ThemeToggle darkMode={darkMode} onToggle={() => setDarkMode((c) => !c)} />
-        <VerificationCode value={value} onBack={() => setStep("form")} onVerified={handleVerified} />
+        <VerificationCode
+          value={value}
+          onBack={() => {
+            setChallengeId(null);
+            setCodeError("");
+            setStep("form");
+          }}
+          onVerify={handleVerify}
+          onResend={handleResend}
+          busy={verifyBusy}
+          error={codeError}
+          errorKey={codeErrorKey}
+        />
         <div className="home-indicator" />
       </div>
     );
@@ -181,10 +271,16 @@ export default function App() {
         <button
           type="submit"
           className="continue-btn"
-          disabled={!canContinue || loading}
+          disabled={!canContinue || starting}
         >
           Continue
         </button>
+
+        {formError && (
+          <p className="form-error" role="alert">
+            {formError}
+          </p>
+        )}
       </form>
 
       <div className="home-indicator" />
@@ -193,7 +289,7 @@ export default function App() {
         open={modalOpen}
         value={value}
         kind={tab}
-        loading={loading}
+        loading={starting}
         onCancel={handleCancel}
         onConfirm={handleConfirm}
       />
