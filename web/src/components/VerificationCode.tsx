@@ -7,6 +7,7 @@ const RESEND_SECONDS = 56;
 type Props = {
   value: string;
   onBack: () => void;
+  onVerified: () => void;
 };
 
 function formatTime(total: number) {
@@ -15,10 +16,9 @@ function formatTime(total: number) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-export default function VerificationCode({ value, onBack }: Props) {
+export default function VerificationCode({ value, onBack, onVerified }: Props) {
   const [digits, setDigits] = useState<string[]>(Array(LENGTH).fill(""));
   const [seconds, setSeconds] = useState(RESEND_SECONDS);
-  const [status, setStatus] = useState("");
   const inputs = useRef<Array<HTMLInputElement | null>>([]);
 
   useEffect(() => {
@@ -63,13 +63,12 @@ export default function VerificationCode({ value, onBack }: Props) {
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!complete) return;
-    setStatus("Code verified. Welcome to LynkChat.");
+    onVerified();
   }
 
   function handleResend() {
     setDigits(Array(LENGTH).fill(""));
     setSeconds(RESEND_SECONDS);
-    setStatus("");
     inputs.current[0]?.focus();
   }
 
@@ -130,11 +129,6 @@ export default function VerificationCode({ value, onBack }: Props) {
           Continue
         </button>
 
-        {status && (
-          <div className="sent-note" role="status">
-            {status}
-          </div>
-        )}
       </form>
     </>
   );

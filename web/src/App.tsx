@@ -4,15 +4,20 @@ import ConfirmModal from "./components/ConfirmModal";
 import CountryPicker from "./components/CountryPicker";
 import ThemeToggle from "./components/ThemeToggle";
 import VerificationCode from "./components/VerificationCode";
+import Username from "./components/Username";
+import Chat from "./components/Chat";
+import { findAccount, saveAccount } from "./lib/accounts";
 import { countries } from "./data/countries";
 import type { Country } from "./data/countries";
 import "./index.css";
 
 type Tab = "phone" | "email";
+type Step = "form" | "code" | "username" | "chat";
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("phone");
-  const [step, setStep] = useState<"form" | "code">("form");
+  const [step, setStep] = useState<Step>("form");
+  const [username, setUsername] = useState("");
   const [darkMode, setDarkMode] = useState(() => {
     try {
       return window.localStorage.getItem("lynk-theme") === "dark";
@@ -61,11 +66,53 @@ export default function App() {
     setModalOpen(false);
   }
 
+  // Returning accounts go straight to their chats; new ones pick a username first.
+  function handleVerified() {
+    const existing = findAccount(value);
+    if (existing) {
+      setUsername(existing.username);
+      setStep("chat");
+      return;
+    }
+    setStep("username");
+  }
+
+  function handleUsername(name: string) {
+    saveAccount({ identifier: value, username: name });
+    setUsername(name);
+    setStep("chat");
+  }
+
+  function handleLogout() {
+    setUsername("");
+    setStep("form");
+  }
+
+  if (step === "chat") {
+    return (
+      <div className="app app--chat">
+        <ThemeToggle darkMode={darkMode} onToggle={() => setDarkMode((c) => !c)} />
+        <Chat username={username} onLogout={handleLogout} />
+        <div className="home-indicator" />
+      </div>
+    );
+  }
+
+  if (step === "username") {
+    return (
+      <div className="app">
+        <ThemeToggle darkMode={darkMode} onToggle={() => setDarkMode((c) => !c)} />
+        <Username onBack={() => setStep("code")} onSubmit={handleUsername} />
+        <div className="home-indicator" />
+      </div>
+    );
+  }
+
   if (step === "code") {
     return (
       <div className="app">
         <ThemeToggle darkMode={darkMode} onToggle={() => setDarkMode((c) => !c)} />
-        <VerificationCode value={value} onBack={() => setStep("form")} />
+        <VerificationCode value={value} onBack={() => setStep("form")} onVerified={handleVerified} />
         <div className="home-indicator" />
       </div>
     );
