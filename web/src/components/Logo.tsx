@@ -7,32 +7,17 @@ export default function Logo() {
       role="img"
       aria-label="LynkChat logo"
     >
-      {/* Speech bubble circle (measured: center 49.25,48.0 r=31.25 stroke=5.1) */}
-      <circle
-        cx="49.25"
-        cy="48"
-        r="31.25"
+      <path
+        d="M50 7.5C27.1 7.5 8.5 25.2 8.5 47c0 8.2 2.6 15.8 7.1 22L5.5 91l24.1-7.2c6.1 3.1 13.1 4.8 20.4 4.8 22.9 0 41.5-17.7 41.5-41.6S72.9 7.5 50 7.5Z"
         fill="none"
-        stroke="#0099FF"
-        strokeWidth="5.1"
+        stroke="#079bea"
+        strokeWidth="5.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
-
-      {/* Filled tail (traced from original) */}
       <path
-        d="M 17.62 73.12 L 22.12 73.12 L 22.75 73.75 L 22.5 74.5 L 23.88 74.88 L 28.38 78.5 L 16.12 82.38 L 14.62 82.25 L 14.25 81.5 L 17.5 73.25 Z"
-        fill="#0099FF"
-      />
-
-      {/* Telephone handset (traced from original) */}
-      <path
-        d="M 25.38 43.75 L 36.38 44.0 L 36.0 45.62 L 34.25 47.88 L 34.38 49.75 L 40.75 56.25 L 48.12 60.5 L 50.0 60.88 L 54.0 57.5 L 55.0 57.5 L 55.0 68.12 L 51.88 68.12 L 46.25 66.75 L 37.25 61.88 L 33.25 58.25 L 28.75 52.62 L 26.38 47.88 L 25.5 44.12 Z"
-        fill="#0099FF"
-      />
-
-      {/* Paper plane (traced from original) */}
-      <path
-        d="M 67.5 30.12 L 70.62 33.88 L 68.0 45.88 L 51.75 46.25 L 64.5 35.38 L 63.75 35.12 L 50.0 42.12 L 50.0 36.12 L 67.0 30.25 Z"
-        fill="#0099FF"
+        d="M25.5 43.8 72.8 28c2.5-.8 4.6 1.1 3.8 3.6L61.1 77.1c-.9 2.6-4.1 3.1-5.8 1L45.1 64.8 34.7 57.9c-2.4-1.6-1.8-4.8 1-5.8l26.8-9.8-22.1 14.2 14.9 12.1 11.2-26.1-35.5 14.3-6.1-9.2c-1.1-1.7-.2-3.9 1.6-4.5Z"
+        fill="#079bea"
       />
     </svg>
   );
