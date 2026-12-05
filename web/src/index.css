@@ -642,41 +642,41 @@ body {
 /* LynkChat reference-screen layout */
 .app {
   width: 100%;
-  max-width: 420px;
+  max-width: 380px;
   min-height: 100svh;
   justify-content: flex-start;
-  padding: clamp(104px, 14.5vh, 170px) 18px 34px;
+  padding: clamp(52px, 8vh, 84px) 18px 24px;
   animation: none;
 }
 
 .header {
   width: 100%;
   gap: 0;
-  margin-bottom: clamp(46px, 7vh, 72px);
+  margin-bottom: clamp(26px, 4vh, 40px);
 }
 
 .header > .logo {
-  width: 122px;
-  height: 122px;
-  margin-bottom: 8px;
+  width: 88px;
+  height: 88px;
+  margin-bottom: 6px;
 }
 
 .app-name {
-  font-size: 42px;
+  font-size: 32px;
   line-height: 1.08;
-  letter-spacing: -1.5px;
+  letter-spacing: -1px;
   font-weight: 750;
 }
 
 .tagline {
-  margin-top: 14px;
-  font-size: 18px;
+  margin-top: 8px;
+  font-size: 15px;
   letter-spacing: .1px;
   color: #777982;
 }
 
 .form {
-  gap: 20px;
+  gap: 14px;
 }
 
 .tabs {
@@ -690,13 +690,13 @@ body {
 
 .tab {
   position: relative;
-  padding: 0 0 16px;
-  min-height: 48px;
+  padding: 0 0 12px;
+  min-height: 40px;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
   color: #737782;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
 }
 
@@ -718,25 +718,25 @@ body {
 }
 
 .input-group {
-  height: 64px;
-  border-radius: 32px;
+  height: 48px;
+  border-radius: 24px;
   border-color: #e6e6eb;
   background: var(--surface);
 }
 
 .country {
-  padding: 0 16px;
-  gap: 8px;
+  padding: 0 14px;
+  gap: 7px;
   border-right-color: #e6e6eb;
 }
 
 .flag {
-  font-size: 21px;
+  font-size: 18px;
 }
 
 .country-code,
 .phone-input {
-  font-size: 16px;
+  font-size: 15px;
 }
 
 .phone-input {
@@ -755,9 +755,9 @@ body {
 }
 
 .continue-btn {
-  height: 58px;
-  border-radius: 32px;
-  font-size: 17px;
+  height: 46px;
+  border-radius: 24px;
+  font-size: 15px;
   font-weight: 650;
   background: #079bea;
 }
@@ -772,7 +772,7 @@ body {
 
 /* Keep the existing theme switch available without disturbing the reference layout. */
 .theme-toggle {
-  top: -58px;
+  top: -46px;
   right: 0;
   width: 34px;
   height: 34px;
@@ -842,25 +842,25 @@ body {
 }
 
 .modal-btn {
-  height: 58px;
-  border-radius: 32px;
-  font-size: 17px;
+  height: 48px;
+  border-radius: 26px;
+  font-size: 15px;
   margin-bottom: 10px;
 }
 
 @media (max-height: 700px) {
   .app {
-    padding-top: 58px;
+    padding-top: 36px;
   }
   .header {
-    margin-bottom: 34px;
+    margin-bottom: 24px;
   }
   .header > .logo {
-    width: 94px;
-    height: 94px;
+    width: 72px;
+    height: 72px;
   }
   .app-name {
-    font-size: 36px;
+    font-size: 28px;
   }
   .tagline {
     margin-top: 8px;
