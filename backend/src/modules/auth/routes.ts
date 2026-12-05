@@ -3,6 +3,9 @@ import {
   forgotPasswordSchema,
   loginSchema,
   logoutSchema,
+  otpCompleteSchema,
+  otpStartSchema,
+  otpVerifySchema,
   registerSchema,
   refreshSchema,
   resetPasswordSchema,
@@ -10,7 +13,6 @@ import {
 } from './schemas.js';
 import { config } from '../../shared/config.js';
 import { systemPool, withUser } from '../../shared/db/pool.js';
-import { z } from 'zod';
 import { badRequest, conflict, tooManyRequests, unauthorized } from '../../shared/lib/errors.js';
 import { sendVerificationCode } from '../../shared/mailer.js';
 import { hashPassword, verifyPassword } from '../../shared/lib/password.js';
@@ -511,15 +513,14 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     '/auth/start',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
     async (request, reply) => {
-      const body = z
-        .object({
-          identifier: z.string().min(3).max(320),
-          type: z.enum(['email', 'phone']).optional(),
-        })
-        .parse(request.body);
+      const body = otpStartSchema.parse(request.body);
 
       const type = body.type ?? (body.identifier.includes('@') ? 'email' : 'phone');
-      const identifier = body.identifier.trim();
+      // Clients may send "+234 803 123 4567"; store one canonical form.
+      const identifier =
+        type === 'email'
+          ? body.identifier.trim().toLowerCase()
+          : body.identifier.trim().replace(/[\s()-]/g, '');
 
       if (type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
         throw badRequest('Invalid email address');
@@ -555,12 +556,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     '/auth/verify',
     { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
     async (request, reply) => {
-      const body = z
-        .object({
-          challenge_id: z.string().uuid(),
-          code: z.string().length(6),
-        })
-        .parse(request.body);
+      const body = otpVerifySchema.parse(request.body);
 
       const { rows } = await systemPool.query(
         `SELECT id, identifier_type, identifier, code, expires_at, is_used
@@ -587,24 +583,14 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
       const userQuery =
         type === 'email'
-          ? 'SELECT id, email, role, email_verified, password_hash FROM users WHERE lower(email) = $1'
-          : 'SELECT id, email, role, email_verified, password_hash FROM users WHERE phone = $1';
+          ? `SELECT ${SELF_COLUMNS}, password_hash FROM users WHERE lower(email) = $1`
+          : `SELECT ${SELF_COLUMNS}, password_hash FROM users WHERE phone = $1`;
       const { rows: userRows } = await systemPool.query(userQuery, [identifier]);
       const user = userRows[0];
 
+      // A verified code is enough for an account that already exists: no username
+      // step, no password prompt. Clients send these straight to the chat.
       if (user) {
-        if (user.password_hash) {
-          const { rows: ticketRows } = await systemPool.query(
-            `INSERT INTO auth_tickets (identifier_type, identifier, user_id, purpose, expires_at)
-             VALUES ($1, $2, $3, 'login', $4) RETURNING id`,
-            [type, identifier, user.id, new Date(Date.now() + 10 * 60 * 1000)],
-          );
-          return reply.send({
-            status: 'password_required',
-            ticket: ticketRows[0].id,
-          });
-        }
-
         const tokens = await issueSession(
           {
             id: user.id,
@@ -639,12 +625,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     '/auth/verify-reset',
     { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
     async (request, reply) => {
-      const body = z
-        .object({
-          challenge_id: z.string().uuid(),
-          code: z.string().length(6),
-        })
-        .parse(request.body);
+      const body = otpVerifySchema.parse(request.body);
 
       const { rows } = await systemPool.query(
         `SELECT id, identifier_type, identifier, code, expires_at, is_used
@@ -685,13 +666,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     '/auth/complete',
     { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
     async (request, reply) => {
-      const body = z
-        .object({
-          ticket: z.string().uuid(),
-          password: z.string().min(8).max(72).optional(),
-          name: z.string().min(1).max(100).optional(),
-        })
-        .parse(request.body);
+      const body = otpCompleteSchema.parse(request.body);
 
       const { rows: ticketRows } = await systemPool.query(
         `SELECT id, identifier_type, identifier, user_id, purpose, expires_at, is_used
@@ -710,25 +685,45 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       const identifier = ticket.identifier as string;
 
       if (ticket.purpose === 'signup') {
+        // New accounts pick their handle here; existing ones never reach this.
+        if (!body.username) {
+          throw badRequest('A username is required to finish signing up');
+        }
+
+        const taken = await systemPool.query('SELECT 1 FROM users WHERE lower(username) = $1', [
+          body.username.toLowerCase(),
+        ]);
+        if (taken.rowCount) {
+          throw conflict('That username is already taken');
+        }
+
         const userId = crypto.randomUUID();
         const passwordHash = body.password ? await hashPassword(body.password) : null;
-        const name = body.name?.trim() || (type === 'email' ? identifier.split('@')[0] : 'User');
+        const name = body.name?.trim() || body.username;
 
-        await withUser(userId, async (client) => {
-          if (type === 'email') {
-            await client.query(
-              `INSERT INTO users (id, name, email, password_hash, email_verified)
-               VALUES ($1, $2, $3, $4, true)`,
-              [userId, name, identifier, passwordHash],
-            );
-          } else {
-            await client.query(
-              `INSERT INTO users (id, name, phone, password_hash)
-               VALUES ($1, $2, $3, $4)`,
-              [userId, name, identifier, passwordHash],
-            );
+        try {
+          await withUser(userId, async (client) => {
+            if (type === 'email') {
+              await client.query(
+                `INSERT INTO users (id, name, email, password_hash, email_verified, username)
+                 VALUES ($1, $2, $3, $4, true, $5)`,
+                [userId, name, identifier, passwordHash, body.username],
+              );
+            } else {
+              await client.query(
+                `INSERT INTO users (id, name, phone, password_hash, username)
+                 VALUES ($1, $2, $3, $4, $5)`,
+                [userId, name, identifier, passwordHash, body.username],
+              );
+            }
+          });
+        } catch (error) {
+          // Two sign-ups can race for the same handle; the unique index decides.
+          if ((error as { code?: string }).code === '23505') {
+            throw conflict('That username is already taken');
           }
-        });
+          throw error;
+        }
 
         await systemPool.query('UPDATE auth_tickets SET is_used = true WHERE id = $1', [
           body.ticket,
