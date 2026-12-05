@@ -1017,6 +1017,10 @@ body {
   margin-top: 26px;
 }
 
+.otp-form .sent-note {
+  margin-top: 14px;
+}
+
 @media (max-height: 700px) {
   .otp-header .logo {
     width: 42px;
