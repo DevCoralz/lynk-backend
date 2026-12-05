@@ -491,12 +491,36 @@ try {
   checkStatus('otp verify returns 200', verifyRes, 200);
   check('otp verify reports new account', verifyRes.json().status === 'new_account');
   const signupTicket = verifyRes.json().ticket;
+  const otpUsername = `Otp_User_${Date.now().toString().slice(-6)}`;
   const completeRes = await call('POST', '/api/v1/auth/complete', {
-    payload: { ticket: signupTicket, password: 'OtpPassword123!', name: 'Otp User' },
+    payload: { ticket: signupTicket, username: otpUsername, name: 'Otp User' },
   });
   checkStatus('otp complete returns 201', completeRes, 201);
+  check('otp complete stores the chosen username', completeRes.json().user?.username === otpUsername);
 
-  // Existing account login via OTP.
+  // A second sign-up cannot take the same handle, even in another case.
+  const dupEmail = `dup.${Date.now()}@example.com`;
+  const dupStart = await call('POST', '/api/v1/auth/start', {
+    payload: { identifier: dupEmail, type: 'email' },
+  });
+  const dupVerify = await call('POST', '/api/v1/auth/verify', {
+    payload: { challenge_id: dupStart.json().challenge_id, code: lastCode(dupEmail) },
+  });
+  check('second sign-up is a new account', dupVerify.json().status === 'new_account');
+  checkStatus(
+    'a taken username is rejected',
+    await call('POST', '/api/v1/auth/complete', {
+      payload: { ticket: dupVerify.json().ticket, username: otpUsername.toLowerCase() },
+    }),
+    409,
+  );
+  checkStatus(
+    'signing up without a username is rejected',
+    await call('POST', '/api/v1/auth/complete', { payload: { ticket: dupVerify.json().ticket } }),
+    400,
+  );
+
+  // Existing account: the verified code is enough, so no username step.
   const startRes2 = await call('POST', '/api/v1/auth/start', {
     payload: { identifier: otpEmail, type: 'email' },
   });
@@ -505,11 +529,9 @@ try {
   const verifyRes2 = await call('POST', '/api/v1/auth/verify', {
     payload: { challenge_id: challengeId2, code: otpCode2 },
   });
-  check('otp verify reports password required', verifyRes2.json().status === 'password_required');
-  const loginRes = await call('POST', '/api/v1/auth/complete', {
-    payload: { ticket: verifyRes2.json().ticket, password: 'OtpPassword123!' },
-  });
-  checkStatus('otp login returns 200', loginRes, 200);
+  check('otp verify signs an existing account in', verifyRes2.json().status === 'authenticated');
+  check('existing account keeps its username', verifyRes2.json().user?.username === otpUsername);
+  check('existing account gets tokens', Boolean(verifyRes2.json().tokens?.accessToken));
 
   console.log('\nOTP auth (phone)');
   const phone = `+1555${Date.now().toString().slice(-7)}`;
@@ -525,9 +547,10 @@ try {
   });
   checkStatus('phone otp verify returns 200', pVerify, 200);
   const pComplete = await call('POST', '/api/v1/auth/complete', {
-    payload: { ticket: pVerify.json().ticket, password: 'PhonePass123!', name: 'Phone User' },
+    payload: { ticket: pVerify.json().ticket, username: 'Phone_User', name: 'Phone User' },
   });
   checkStatus('phone otp complete returns 201', pComplete, 201);
+  check('phone sign-up stores the username', pComplete.json().user?.username === 'Phone_User');
 
   console.log('\nphone password reset');
   const rStart = await call('POST', '/api/v1/auth/forgot-password', {
